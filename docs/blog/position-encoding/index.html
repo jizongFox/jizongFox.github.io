@@ -25,7 +25,20 @@
     <article>
       <h1>3D Foundation Model 和 World Model 中的位置编码</h1>
       <div class="meta">Jizong Peng · <time datetime="2026-12-30">2026 年 12 月 30 日</time></div>
-      <a href="#tutorial">跳至正文推导</a>
+      <div class="contents">
+        <strong>目录</strong>
+        <ul>
+          <li><a href="#summary">论文与位置编码对照表</a></li>
+          <li><a href="#absolute">一、点积注意力与绝对位置编码</a></li>
+          <li><a href="#rope">二、从一维 RoPE 到图像和视频</a></li>
+          <li><a href="#rays">三、像素反投影与射线表示</a></li>
+          <li><a href="#pose">四、相对位姿与特征聚合</a></li>
+          <li><a href="#prope">五、PRoPE 与相对投影几何</a></li>
+          <li><a href="#rayframes">六、射线局部坐标系与朝向</a></li>
+          <li><a href="#depth">七、深度条件与跨帧对应</a></li>
+          <li><a href="#implementation">八、三维重建模型的实现差异</a></li>
+        </ul>
+      </div>
 <h2 id="summary">论文与位置编码对照表</h2>
 <h3 id="reconstruction">从 Transformer 到多视图重建</h3>
 <table class="papers">
@@ -173,19 +186,6 @@
 </tr>
 </tbody>
 </table>
-      <div class="contents" id="tutorial">
-        <strong>目录</strong>
-        <ul>
-          <li><a href="#absolute">一、点积注意力与绝对位置编码</a></li>
-          <li><a href="#rope">二、从一维 RoPE 到图像和视频</a></li>
-          <li><a href="#rays">三、像素反投影与射线表示</a></li>
-          <li><a href="#pose">四、相对位姿与特征聚合</a></li>
-          <li><a href="#prope">五、PRoPE 与相对投影几何</a></li>
-          <li><a href="#rayframes">六、射线局部坐标系与朝向</a></li>
-          <li><a href="#depth">七、深度条件与跨帧对应</a></li>
-          <li><a href="#implementation">八、三维重建模型的实现差异</a></li>
-        </ul>
-      </div>
 <p>相机固定时，墙上的同一个点在相邻两帧里落在同一个像素上。它的三维坐标没有变化，视频 Transformer 的 3D RoPE 却给这两次观测分配了不同的相位。</p>
 <p>这里的三个维度是时间、行和列。多视图重建还涉及另一种相对位置关系，即两台相机从哪里、沿什么方向观察这个点。这两种关系都可以写进注意力的内积。</p>
 <h2 id="absolute">一、点积注意力与绝对位置编码</h2>
