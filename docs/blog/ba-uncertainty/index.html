@@ -1,0 +1,1419 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="从最小二乘的 Jacobian 到 Schur complement 与边缘协方差。">
+  <title>Bundle Adjustment 中的协方差与 Schur Complement | Jizong Peng</title>
+  <link rel="stylesheet" href="../../style.css">
+  <link rel="stylesheet" href="../../blog/ba-uncertainty/post.css">
+</head>
+<body>
+  <header><nav class="wrap" aria-label="Main navigation">
+    <a class="name" href="../../">Jizong Peng</a>
+    <div class="navlinks"><a href="../../">Home</a><a href="../../publications/">Publications</a><a href="../../blog/" aria-current="page">Blog</a></div>
+  </nav></header>
+  <main class="wrap article essay" id="top">
+    <a class="back" href="../../blog/">All articles</a>
+    <article>
+      <h1>Bundle Adjustment 中的协方差与 Schur Complement</h1>
+      <div class="meta">Jizong Peng · <time datetime="2026-12-28">2026 年 12 月 28 日</time></div>
+      <details>
+        <summary>目录</summary>
+        <ul>
+          <li><a href="#s1">一、从非线性最小二乘开始</a></li>
+          <li><a href="#s2">二、为什么 Hessian 的逆能够描述协方差？</a></li>
+          <li><a href="#s3">三、把 SLAM 的变量分成两组</a></li>
+          <li><a href="#s4">四、Schur Complement 到底是怎么来的？</a></li>
+          <li><a href="#s5">五、利用 Schur Complement 求整个 Hessian 的逆</a></li>
+          <li><a href="#s6">六、为什么 pose 的 uncertainty 是 Schur Complement 的逆？</a></li>
+          <li><a href="#s7">七、实际 SLAM 系统中的两个问题</a></li>
+          <li><a href="#s8">八、总结：三个角度理解同一个公式</a></li>
+        </ul>
+      </details>
+<p>在 SLAM、Bundle Adjustment（BA）以及其他非线性最小二乘问题中，我们经常看到这样一个公式。</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mi>x</mi></msub><mo>≈</mo><msup><mi>σ</mi><mn>2</mn></msup><msup><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\boxed{\Sigma_x \approx \sigma^2(J^\top J)^{-1}}
+</annotation></semantics></math></div></div>
+<p>其中，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>J</mi><annotation encoding="application/x-tex">J</annotation></semantics></math> 是残差（residual）对优化变量的 Jacobian，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>Σ</mi><mi>x</mi></msub><annotation encoding="application/x-tex">\Sigma_x</annotation></semantics></math> 是优化结果的协方差矩阵，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>σ</mi><mn>2</mn></msup><annotation encoding="application/x-tex">\sigma^2</annotation></semantics></math> 是观测噪声的方差。</p>
+<p>如果观测噪声已经经过白化（whitening），我们还经常看到更简洁的形式。</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mi>x</mi></msub><mo>≈</mo><msup><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\boxed{\Sigma_x \approx (J^\top J)^{-1}}
+</annotation></semantics></math></div></div>
+<p>另一方面，如果将 Hessian 写成如下分块矩阵：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><mi>B</mi></mtd><mtd columnalign="center" style="text-align: center"><mi>E</mi></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><msup><mi>E</mi><mi>⊤</mi></msup></mtd><mtd columnalign="center" style="text-align: center"><mi>C</mi></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">
+H=
+\begin{bmatrix}
+B &amp; E \\
+E^\top &amp; C
+\end{bmatrix}
+</annotation></semantics></math></div></div>
+<p>我们又经常看到 Schur Complement（舒尔补）。</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>=</mo><mi>B</mi><mo>−</mo><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup></mrow><annotation encoding="application/x-tex">
+\boxed{S=B-EC^{-1}E^\top}
+</annotation></semantics></math></div></div>
+<p>并利用它计算某一组参数的不确定性（uncertainty）。</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mi>p</mi></msub><mo>≈</mo><msup><mi>σ</mi><mn>2</mn></msup><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\boxed{\Sigma_p \approx \sigma^2 S^{-1}}
+</annotation></semantics></math></div></div>
+<p>这几个公式看起来像是不同的数学技巧，但实际上，它们之间存在一条非常直接的推导链。</p>
+<p>本文尝试从最基础的 Gauss–Newton 优化开始，逐步回答三个问题。</p>
+<ol type="1">
+<li>为什么 Hessian 的逆能够描述参数的不确定性？</li>
+<li>Schur Complement 是怎么推导出来的？</li>
+<li>为什么消去 landmarks 后，camera poses 的协方差是 Schur Complement 的逆，而不能直接使用 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>B</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><annotation encoding="application/x-tex">B^{-1}</annotation></semantics></math>？</li>
+</ol>
+<p>整个推导只需要最基础的矩阵求导、线性代数和概率统计知识。</p>
+<h2 id="s1">一、从非线性最小二乘开始</h2>
+<p>假设我们有一个观测模型。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝐲</mi><mo>=</mo><mi>f</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>𝐱</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>+</mo><mi>𝛜</mi></mrow><annotation encoding="application/x-tex">
+\mathbf{y}=f(\mathbf{x})+\boldsymbol{\epsilon}
+</annotation></semantics></math></div></div>
+<p>其中：</p>
+<ul>
+<li><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝐱</mi><mo>∈</mo><msup><mi>ℝ</mi><mi>m</mi></msup></mrow><annotation encoding="application/x-tex">\mathbf{x}\in\mathbb{R}^m</annotation></semantics></math> 是待估计参数。</li>
+<li><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝐲</mi><mo>∈</mo><msup><mi>ℝ</mi><mi>n</mi></msup></mrow><annotation encoding="application/x-tex">\mathbf{y}\in\mathbb{R}^n</annotation></semantics></math> 是观测。</li>
+<li><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝛜</mi><mo>∈</mo><msup><mi>ℝ</mi><mi>n</mi></msup></mrow><annotation encoding="application/x-tex">\boldsymbol{\epsilon}\in\mathbb{R}^n</annotation></semantics></math> 是测量噪声。</li>
+</ul>
+<p>假设噪声独立、同方差，并且服从高斯分布。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝛜</mi><mo>∼</mo><mi>𝒩</mi><mrow><mo stretchy="true" form="prefix">(</mo><mn>𝟎</mn><mo>,</mo><msup><mi>σ</mi><mn>2</mn></msup><mi>I</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">
+\boldsymbol{\epsilon}\sim\mathcal{N}(\mathbf{0},\sigma^2 I)
+</annotation></semantics></math></div></div>
+<p>定义残差（residual）。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝐫</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>𝐱</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>=</mo><mi>f</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>𝐱</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>−</mo><mi>𝐲</mi></mrow><annotation encoding="application/x-tex">
+\mathbf{r}(\mathbf{x})=f(\mathbf{x})-\mathbf{y}
+</annotation></semantics></math></div></div>
+<p>那么，非线性最小二乘问题可以写成：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><munder><mo>min</mo><mi>𝐱</mi></munder><mfrac><mn>1</mn><mn>2</mn></mfrac><mo stretchy="false" form="postfix">∥</mo><mi>𝐫</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>𝐱</mi><mo stretchy="true" form="postfix">)</mo></mrow><msubsup><mo stretchy="false" form="postfix">∥</mo><mn>2</mn><mn>2</mn></msubsup></mrow><annotation encoding="application/x-tex">
+\min_{\mathbf{x}}
+\frac{1}{2}\|\mathbf{r}(\mathbf{x})\|_2^2
+</annotation></semantics></math></div></div>
+<h3 id="使用-gaussnewton-进行线性化">1.1 使用 Gauss–Newton 进行线性化</h3>
+<p>在当前参数 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>𝐱</mi><mn>0</mn></msub><annotation encoding="application/x-tex">\mathbf{x}_0</annotation></semantics></math> 附近，对残差做一阶 Taylor 展开。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝐫</mi><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>𝐱</mi><mn>0</mn></msub><mo>+</mo><mi>Δ</mi><mi>𝐱</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>≈</mo><mi>𝐫</mi><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>𝐱</mi><mn>0</mn></msub><mo stretchy="true" form="postfix">)</mo></mrow><mo>+</mo><mi>J</mi><mi>Δ</mi><mi>𝐱</mi></mrow><annotation encoding="application/x-tex">
+\mathbf{r}(\mathbf{x}_0+\Delta\mathbf{x})
+\approx
+\mathbf{r}(\mathbf{x}_0)+J\Delta\mathbf{x}
+</annotation></semantics></math></div></div>
+<p>其中：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>J</mi><mo>=</mo><msub><mrow><mfrac><mrow><mi>∂</mi><mi>𝐫</mi></mrow><mrow><mi>∂</mi><mi>𝐱</mi></mrow></mfrac><mo stretchy="true" form="postfix">|</mo></mrow><msub><mi>𝐱</mi><mn>0</mn></msub></msub></mrow><annotation encoding="application/x-tex">
+J=
+\left.
+\frac{\partial\mathbf{r}}{\partial\mathbf{x}}
+\right|_{\mathbf{x}_0}
+</annotation></semantics></math></div></div>
+<p>注意这里 Jacobian 的维度。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>J</mi><mo>∈</mo><msup><mi>ℝ</mi><mrow><mi>n</mi><mo>×</mo><mi>m</mi></mrow></msup></mrow><annotation encoding="application/x-tex">
+J\in\mathbb{R}^{n\times m}
+</annotation></semantics></math></div></div>
+<p>每一行对应一个标量残差，每一列对应一个优化变量。</p>
+<p>为了简化符号，接下来使用 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>𝐫</mi><annotation encoding="application/x-tex">\mathbf{r}</annotation></semantics></math> 表示 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝐫</mi><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>𝐱</mi><mn>0</mn></msub><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">\mathbf{r}(\mathbf{x}_0)</annotation></semantics></math>。</p>
+<p>于是，局部优化问题变成：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><munder><mo>min</mo><mrow><mi>Δ</mi><mi>𝐱</mi></mrow></munder><mfrac><mn>1</mn><mn>2</mn></mfrac><mo stretchy="false" form="postfix">∥</mo><mi>𝐫</mi><mo>+</mo><mi>J</mi><mi>Δ</mi><mi>𝐱</mi><msubsup><mo stretchy="false" form="postfix">∥</mo><mn>2</mn><mn>2</mn></msubsup></mrow><annotation encoding="application/x-tex">
+\min_{\Delta\mathbf{x}}
+\frac{1}{2}
+\|\mathbf{r}+J\Delta\mathbf{x}\|_2^2
+</annotation></semantics></math></div></div>
+<p>将目标函数展开。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>Δ</mi><mi>𝐱</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><msup><mrow><mo stretchy="true" form="prefix">(</mo><mi>𝐫</mi><mo>+</mo><mi>J</mi><mi>Δ</mi><mi>𝐱</mi><mo stretchy="true" form="postfix">)</mo></mrow><mi>⊤</mi></msup><mrow><mo stretchy="true" form="prefix">(</mo><mi>𝐫</mi><mo>+</mo><mi>J</mi><mi>Δ</mi><mi>𝐱</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">
+L(\Delta\mathbf{x})
+=
+\frac{1}{2}
+(\mathbf{r}+J\Delta\mathbf{x})^\top
+(\mathbf{r}+J\Delta\mathbf{x})
+</annotation></semantics></math></div></div>
+<p>进一步展开得到：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right"><mi>L</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>Δ</mi><mi>𝐱</mi><mo stretchy="true" form="postfix">)</mo></mrow></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><msup><mi>𝐫</mi><mi>⊤</mi></msup><mi>𝐫</mi></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"></mtd><mtd columnalign="left" style="text-align: left"><mi>+</mi><mi>Δ</mi><msup><mi>𝐱</mi><mi>⊤</mi></msup><msup><mi>J</mi><mi>⊤</mi></msup><mi>𝐫</mi></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"></mtd><mtd columnalign="left" style="text-align: left"><mi>+</mi><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>Δ</mi><msup><mi>𝐱</mi><mi>⊤</mi></msup><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi><mi>Δ</mi><mi>𝐱</mi></mtd></mtr></mtable><annotation encoding="application/x-tex">
+\begin{aligned}
+L(\Delta\mathbf{x})
+&amp;=\frac{1}{2}\mathbf{r}^\top\mathbf{r}\\
+&amp;+\Delta\mathbf{x}^\top J^\top\mathbf{r}\\
+&amp;+\frac{1}{2}\Delta\mathbf{x}^\top J^\top J\Delta\mathbf{x}
+\end{aligned}
+</annotation></semantics></math></div></div>
+<p>对 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Δ</mi><mi>𝐱</mi></mrow><annotation encoding="application/x-tex">\Delta\mathbf{x}</annotation></semantics></math> 求导。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mfrac><mrow><mi>∂</mi><mi>L</mi></mrow><mrow><mi>∂</mi><mi>Δ</mi><mi>𝐱</mi></mrow></mfrac><mo>=</mo><msup><mi>J</mi><mi>⊤</mi></msup><mi>𝐫</mi><mo>+</mo><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi><mi>Δ</mi><mi>𝐱</mi></mrow><annotation encoding="application/x-tex">
+\frac{\partial L}{\partial\Delta\mathbf{x}}
+=
+J^\top\mathbf{r}
++
+J^\top J\Delta\mathbf{x}
+</annotation></semantics></math></div></div>
+<p>令导数为零。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>J</mi><mi>⊤</mi></msup><mi>𝐫</mi><mo>+</mo><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi><mi>Δ</mi><mi>𝐱</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">
+J^\top\mathbf{r}
++
+J^\top J\Delta\mathbf{x}
+=0
+</annotation></semantics></math></div></div>
+<p>整理得到：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi><mi>Δ</mi><mi>𝐱</mi><mo>=</mo><mi>−</mi><msup><mi>J</mi><mi>⊤</mi></msup><mi>𝐫</mi></mrow><annotation encoding="application/x-tex">
+\boxed{
+J^\top J\Delta\mathbf{x}
+=
+-J^\top\mathbf{r}
+}
+</annotation></semantics></math></div></div>
+<p>这就是 Normal Equation（正规方程）。</p>
+<p>定义：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mo>=</mo><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi></mrow><annotation encoding="application/x-tex">
+H=J^\top J
+</annotation></semantics></math></div></div>
+<p>这里的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>H</mi><annotation encoding="application/x-tex">H</annotation></semantics></math> 是 Gauss–Newton Hessian，即真实非线性目标函数 Hessian 的一种近似。</p>
+<p>如果 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>J</mi><annotation encoding="application/x-tex">J</annotation></semantics></math> 满列秩，那么 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>H</mi><annotation encoding="application/x-tex">H</annotation></semantics></math> 是对称正定矩阵，因而可逆。</p>
+<p>于是：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Δ</mi><mi>𝐱</mi><mo>=</mo><mi>−</mi><msup><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>J</mi><mi>⊤</mi></msup><mi>𝐫</mi></mrow><annotation encoding="application/x-tex">
+\boxed{
+\Delta\mathbf{x}
+=
+-(J^\top J)^{-1}J^\top\mathbf{r}
+}
+</annotation></semantics></math></div></div>
+<p>到这里，我们只是在求解优化问题，还没有涉及 uncertainty。</p>
+<p>接下来，我们引入观测噪声。</p>
+<h2 id="s2">二、为什么 Hessian 的逆能够描述协方差？</h2>
+<p>我们希望知道一个非常具体的问题。</p>
+<p><strong>测量中的随机噪声，会如何影响最终估计得到的参数？</strong></p>
+<p>设真实参数为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>𝐱</mi><mo>⋆</mo></msup><annotation encoding="application/x-tex">\mathbf{x}^\star</annotation></semantics></math>，实际测量为：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝐲</mi><mo>=</mo><mi>f</mi><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>𝐱</mi><mo>⋆</mo></msup><mo stretchy="true" form="postfix">)</mo></mrow><mo>+</mo><mi>𝛜</mi></mrow><annotation encoding="application/x-tex">
+\mathbf{y}
+=
+f(\mathbf{x}^\star)+\boldsymbol{\epsilon}
+</annotation></semantics></math></div></div>
+<p>在固定的线性化点 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>𝐱</mi><mn>0</mn></msub><annotation encoding="application/x-tex">\mathbf{x}_0</annotation></semantics></math> 处，残差为：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right"><mi>𝐫</mi><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>𝐱</mi><mn>0</mn></msub><mo stretchy="true" form="postfix">)</mo></mrow></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><mi>f</mi><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>𝐱</mi><mn>0</mn></msub><mo stretchy="true" form="postfix">)</mo></mrow><mo>−</mo><mi>𝐲</mi></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><mi>f</mi><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>𝐱</mi><mn>0</mn></msub><mo stretchy="true" form="postfix">)</mo></mrow><mo>−</mo><mi>f</mi><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>𝐱</mi><mo>⋆</mo></msup><mo stretchy="true" form="postfix">)</mo></mrow><mo>−</mo><mi>𝛜</mi></mtd></mtr></mtable><annotation encoding="application/x-tex">
+\begin{aligned}
+\mathbf{r}(\mathbf{x}_0)
+&amp;=f(\mathbf{x}_0)-\mathbf{y}\\
+&amp;=f(\mathbf{x}_0)-f(\mathbf{x}^\star)
+-\boldsymbol{\epsilon}
+\end{aligned}
+</annotation></semantics></math></div></div>
+<p>令无噪声情况下的残差为：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>𝐫</mi><mn>0</mn></msub><mo>=</mo><mi>f</mi><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>𝐱</mi><mn>0</mn></msub><mo stretchy="true" form="postfix">)</mo></mrow><mo>−</mo><mi>f</mi><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>𝐱</mi><mo>⋆</mo></msup><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">
+\mathbf{r}_0
+=
+f(\mathbf{x}_0)-f(\mathbf{x}^\star)
+</annotation></semantics></math></div></div>
+<p>于是：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝐫</mi><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>𝐱</mi><mn>0</mn></msub><mo stretchy="true" form="postfix">)</mo></mrow><mo>=</mo><msub><mi>𝐫</mi><mn>0</mn></msub><mo>−</mo><mi>𝛜</mi></mrow><annotation encoding="application/x-tex">
+\mathbf{r}(\mathbf{x}_0)
+=
+\mathbf{r}_0-\boldsymbol{\epsilon}
+</annotation></semantics></math></div></div>
+<p>将它代入上一节得到的 Gauss–Newton 更新公式。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Δ</mi><mi>𝐱</mi><mo>=</mo><mi>−</mi><msup><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>J</mi><mi>⊤</mi></msup><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>𝐫</mi><mn>0</mn></msub><mo>−</mo><mi>𝛜</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">
+\Delta\mathbf{x}
+=
+-(J^\top J)^{-1}J^\top
+(\mathbf{r}_0-\boldsymbol{\epsilon})
+</annotation></semantics></math></div></div>
+<p>展开得到：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right"><mi>Δ</mi><mi>𝐱</mi><mo>=</mo></mtd><mtd columnalign="left" style="text-align: left"><mi>−</mi><msup><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>J</mi><mi>⊤</mi></msup><msub><mi>𝐫</mi><mn>0</mn></msub></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"></mtd><mtd columnalign="left" style="text-align: left"><mi>+</mi><msup><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>J</mi><mi>⊤</mi></msup><mi>𝛜</mi></mtd></mtr></mtable><annotation encoding="application/x-tex">
+\begin{aligned}
+\Delta\mathbf{x}
+=&amp;-(J^\top J)^{-1}J^\top\mathbf{r}_0\\
+&amp;+(J^\top J)^{-1}J^\top\boldsymbol{\epsilon}
+\end{aligned}
+</annotation></semantics></math></div></div>
+<p>我们可以将这个结果分成两个部分。</p>
+<p>第一部分是确定性的优化更新。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Δ</mi><msub><mi>𝐱</mi><mrow><mi mathvariant="normal">d</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">t</mi></mrow></msub><mo>=</mo><mi>−</mi><msup><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>J</mi><mi>⊤</mi></msup><msub><mi>𝐫</mi><mn>0</mn></msub></mrow><annotation encoding="application/x-tex">
+\Delta\mathbf{x}_{\mathrm{det}}
+=
+-(J^\top J)^{-1}J^\top\mathbf{r}_0
+</annotation></semantics></math></div></div>
+<p>第二部分是由观测噪声引起的随机扰动。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>δ</mi><mi>𝐱</mi><mo>=</mo><msup><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>J</mi><mi>⊤</mi></msup><mi>𝛜</mi></mrow><annotation encoding="application/x-tex">
+\delta\mathbf{x}
+=
+(J^\top J)^{-1}J^\top\boldsymbol{\epsilon}
+</annotation></semantics></math></div></div>
+<p>因此：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Δ</mi><mi>𝐱</mi><mo>=</mo><mi>Δ</mi><msub><mi>𝐱</mi><mrow><mi mathvariant="normal">d</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">t</mi></mrow></msub><mo>+</mo><mi>δ</mi><mi>𝐱</mi></mrow><annotation encoding="application/x-tex">
+\Delta\mathbf{x}
+=
+\Delta\mathbf{x}_{\mathrm{det}}
++
+\delta\mathbf{x}
+</annotation></semantics></math></div></div>
+<p>由于我们关心的是参数的不确定性，接下来只需要研究随机扰动 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>δ</mi><mi>𝐱</mi></mrow><annotation encoding="application/x-tex">\delta\mathbf{x}</annotation></semantics></math>。</p>
+<p>令：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi><mo>=</mo><msup><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>J</mi><mi>⊤</mi></msup></mrow><annotation encoding="application/x-tex">
+A=(J^\top J)^{-1}J^\top
+</annotation></semantics></math></div></div>
+<p>于是：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>δ</mi><mi>𝐱</mi><mo>=</mo><mi>A</mi><mi>𝛜</mi></mrow><annotation encoding="application/x-tex">
+\boxed{
+\delta\mathbf{x}=A\boldsymbol{\epsilon}
+}
+</annotation></semantics></math></div></div>
+<p>这一步非常重要。</p>
+<p>我们已经把一个非线性优化问题的局部不确定性分析，转化成了一个简单的线性协方差传播问题。</p>
+<h3 id="协方差传播">2.1 协方差传播</h3>
+<p>对于随机向量 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>𝐳</mi><annotation encoding="application/x-tex">\mathbf{z}</annotation></semantics></math>，如果：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝐮</mi><mo>=</mo><mi>A</mi><mi>𝐳</mi></mrow><annotation encoding="application/x-tex">
+\mathbf{u}=A\mathbf{z}
+</annotation></semantics></math></div></div>
+<p>那么有：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mi>u</mi></msub><mo>=</mo><mi>A</mi><msub><mi>Σ</mi><mi>z</mi></msub><msup><mi>A</mi><mi>⊤</mi></msup></mrow><annotation encoding="application/x-tex">
+\boxed{
+\Sigma_u=A\Sigma_z A^\top
+}
+</annotation></semantics></math></div></div>
+<p>这个公式可以直接从协方差的定义得到。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mi>u</mi></msub><mo>=</mo><mi>𝔼</mi><mrow><mo stretchy="true" form="prefix">[</mo><mrow><mo stretchy="true" form="prefix">(</mo><mi>𝐮</mi><mo>−</mo><msub><mi>𝛍</mi><mi>u</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow><msup><mrow><mo stretchy="true" form="prefix">(</mo><mi>𝐮</mi><mo>−</mo><msub><mi>𝛍</mi><mi>u</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow><mi>⊤</mi></msup><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">
+\Sigma_u
+=
+\mathbb{E}
+\left[
+(\mathbf{u}-\boldsymbol{\mu}_u)
+(\mathbf{u}-\boldsymbol{\mu}_u)^\top
+\right]
+</annotation></semantics></math></div></div>
+<p>由于：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>𝛍</mi><mi>u</mi></msub><mo>=</mo><mi>A</mi><msub><mi>𝛍</mi><mi>z</mi></msub></mrow><annotation encoding="application/x-tex">
+\boldsymbol{\mu}_u=A\boldsymbol{\mu}_z
+</annotation></semantics></math></div></div>
+<p>所以：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right"><msub><mi>Σ</mi><mi>u</mi></msub></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><mi>A</mi><mi>𝔼</mi><mrow><mo stretchy="true" form="prefix">[</mo><mrow><mo stretchy="true" form="prefix">(</mo><mi>𝐳</mi><mo>−</mo><msub><mi>𝛍</mi><mi>z</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow><msup><mrow><mo stretchy="true" form="prefix">(</mo><mi>𝐳</mi><mo>−</mo><msub><mi>𝛍</mi><mi>z</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow><mi>⊤</mi></msup><mo stretchy="true" form="postfix">]</mo></mrow><msup><mi>A</mi><mi>⊤</mi></msup></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><mi>A</mi><msub><mi>Σ</mi><mi>z</mi></msub><msup><mi>A</mi><mi>⊤</mi></msup></mtd></mtr></mtable><annotation encoding="application/x-tex">
+\begin{aligned}
+\Sigma_u
+&amp;=A\mathbb{E}\left[
+(\mathbf{z}-\boldsymbol{\mu}_z)
+(\mathbf{z}-\boldsymbol{\mu}_z)^\top
+\right]A^\top\\
+&amp;=A\Sigma_z A^\top
+\end{aligned}
+</annotation></semantics></math></div></div>
+<p>将这个结论应用到参数扰动上。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mrow><mi>δ</mi><mi>x</mi></mrow></msub><mo>=</mo><mi>A</mi><msub><mi>Σ</mi><mi>ϵ</mi></msub><msup><mi>A</mi><mi>⊤</mi></msup></mrow><annotation encoding="application/x-tex">
+\Sigma_{\delta x}
+=
+A\Sigma_\epsilon A^\top
+</annotation></semantics></math></div></div>
+<p>我们已经假设：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mi>ϵ</mi></msub><mo>=</mo><msup><mi>σ</mi><mn>2</mn></msup><mi>I</mi></mrow><annotation encoding="application/x-tex">
+\Sigma_\epsilon=\sigma^2 I
+</annotation></semantics></math></div></div>
+<p>因此：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mrow><mi>δ</mi><mi>x</mi></mrow></msub><mo>=</mo><msup><mi>σ</mi><mn>2</mn></msup><mi>A</mi><msup><mi>A</mi><mi>⊤</mi></msup></mrow><annotation encoding="application/x-tex">
+\Sigma_{\delta x}
+=
+\sigma^2 AA^\top
+</annotation></semantics></math></div></div>
+<p>代入 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>A</mi><annotation encoding="application/x-tex">A</annotation></semantics></math> 的定义。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi><mo>=</mo><msup><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>J</mi><mi>⊤</mi></msup></mrow><annotation encoding="application/x-tex">
+A=(J^\top J)^{-1}J^\top
+</annotation></semantics></math></div></div>
+<p>由于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi></mrow><annotation encoding="application/x-tex">J^\top J</annotation></semantics></math> 是对称矩阵，因此：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>A</mi><mi>⊤</mi></msup><mo>=</mo><mi>J</mi><msup><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+A^\top=J(J^\top J)^{-1}
+</annotation></semantics></math></div></div>
+<p>于是：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mrow><mi>δ</mi><mi>x</mi></mrow></msub><mo>=</mo><msup><mi>σ</mi><mn>2</mn></msup><msup><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi><msup><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\Sigma_{\delta x}
+=
+\sigma^2
+(J^\top J)^{-1}
+J^\top J
+(J^\top J)^{-1}
+</annotation></semantics></math></div></div>
+<p>注意中间的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi></mrow><annotation encoding="application/x-tex">J^\top J</annotation></semantics></math>。</p>
+<p>回忆我们之前的定义：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mo>=</mo><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi></mrow><annotation encoding="application/x-tex">
+H=J^\top J
+</annotation></semantics></math></div></div>
+<p>因此：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right"><msub><mi>Σ</mi><mrow><mi>δ</mi><mi>x</mi></mrow></msub></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><msup><mi>σ</mi><mn>2</mn></msup><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mi>H</mi><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><msup><mi>σ</mi><mn>2</mn></msup><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mtd></mtr></mtable><annotation encoding="application/x-tex">
+\begin{aligned}
+\Sigma_{\delta x}
+&amp;=\sigma^2 H^{-1}HH^{-1}\\
+&amp;=\sigma^2 H^{-1}
+\end{aligned}
+</annotation></semantics></math></div></div>
+<p>最终得到：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mrow><mi>δ</mi><mi>x</mi></mrow></msub><mo>=</mo><msup><mi>σ</mi><mn>2</mn></msup><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\boxed{
+\Sigma_{\delta x}
+=
+\sigma^2 H^{-1}
+}
+</annotation></semantics></math></div></div>
+<p>也就是：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mrow><mi>δ</mi><mi>x</mi></mrow></msub><mo>=</mo><msup><mi>σ</mi><mn>2</mn></msup><msup><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\boxed{
+\Sigma_{\delta x}
+=
+\sigma^2(J^\top J)^{-1}
+}
+</annotation></semantics></math></div></div>
+<p>这就是我们想要的第一个重要结论。</p>
+<p><strong>Hessian 的逆之所以能够衡量参数的不确定性，可以直接通过观测噪声的协方差传播推导出来。</strong></p>
+<p>对于一般的非线性最小二乘问题，在最优解附近进行局部线性化后，我们通常写成：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mi>x</mi></msub><mo>≈</mo><msup><mi>σ</mi><mn>2</mn></msup><msup><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\boxed{
+\Sigma_x
+\approx
+\sigma^2(J^\top J)^{-1}
+}
+</annotation></semantics></math></div></div>
+<h3 id="从几何角度理解-hessian-和-uncertainty">2.2 从几何角度理解 Hessian 和 uncertainty</h3>
+<p>直觉上，Hessian 描述了目标函数的局部曲率。</p>
+<p>如果某个方向的曲率很大，参数稍微变化就会让 loss 显著增加，意味着该方向被观测约束得比较充分，因此不确定性较小。</p>
+<p>反之，如果某个方向的曲率很小，说明 loss 对该方向的变化不敏感，参数可以在这个方向上发生较大的变化，因此不确定性较大。</p>
+<p>我们可以通过特征值分解更清楚地看到这一点。</p>
+<p>假设 Hessian 的特征值分解为：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mo>=</mo><mi>Q</mi><mi>Λ</mi><msup><mi>Q</mi><mi>⊤</mi></msup></mrow><annotation encoding="application/x-tex">
+H=Q\Lambda Q^\top
+</annotation></semantics></math></div></div>
+<p>其中：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Λ</mi><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><msub><mi>λ</mi><mn>1</mn></msub></mtd><mtd columnalign="center" style="text-align: center"></mtd><mtd columnalign="center" style="text-align: center"></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"></mtd><mtd columnalign="center" style="text-align: center"><mo>⋱</mo></mtd><mtd columnalign="center" style="text-align: center"></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"></mtd><mtd columnalign="center" style="text-align: center"></mtd><mtd columnalign="center" style="text-align: center"><msub><mi>λ</mi><mi>m</mi></msub></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">
+\Lambda=
+\begin{bmatrix}
+\lambda_1 &amp; &amp; \\
+&amp; \ddots &amp; \\
+&amp; &amp; \lambda_m
+\end{bmatrix}
+</annotation></semantics></math></div></div>
+<p>那么：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo>=</mo><mi>Q</mi><msup><mi>Λ</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>Q</mi><mi>⊤</mi></msup></mrow><annotation encoding="application/x-tex">
+H^{-1}=Q\Lambda^{-1}Q^\top
+</annotation></semantics></math></div></div>
+<p>所以：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mrow><mi>δ</mi><mi>x</mi></mrow></msub><mo>=</mo><msup><mi>σ</mi><mn>2</mn></msup><mi>Q</mi><msup><mi>Λ</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>Q</mi><mi>⊤</mi></msup></mrow><annotation encoding="application/x-tex">
+\Sigma_{\delta x}
+=
+\sigma^2Q\Lambda^{-1}Q^\top
+</annotation></semantics></math></div></div>
+<p>设 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>𝐪</mi><mi>i</mi></msub><annotation encoding="application/x-tex">\mathbf{q}_i</annotation></semantics></math> 是第 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>i</mi><annotation encoding="application/x-tex">i</annotation></semantics></math> 个单位特征向量，那么参数扰动在该方向上的方差为：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right"><mo>Var</mo><mrow><mo stretchy="true" form="prefix">(</mo><msubsup><mi>𝐪</mi><mi>i</mi><mi>⊤</mi></msubsup><mi>δ</mi><mi>𝐱</mi><mo stretchy="true" form="postfix">)</mo></mrow></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><msubsup><mi>𝐪</mi><mi>i</mi><mi>⊤</mi></msubsup><msub><mi>Σ</mi><mrow><mi>δ</mi><mi>x</mi></mrow></msub><msub><mi>𝐪</mi><mi>i</mi></msub></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><mfrac><msup><mi>σ</mi><mn>2</mn></msup><msub><mi>λ</mi><mi>i</mi></msub></mfrac></mtd></mtr></mtable><annotation encoding="application/x-tex">
+\begin{aligned}
+\operatorname{Var}(\mathbf{q}_i^\top\delta\mathbf{x})
+&amp;=\mathbf{q}_i^\top\Sigma_{\delta x}\mathbf{q}_i\\
+&amp;=\frac{\sigma^2}{\lambda_i}
+\end{aligned}
+</annotation></semantics></math></div></div>
+<p>即：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mo>Var</mo><mi>i</mi></msub><mo>=</mo><mfrac><msup><mi>σ</mi><mn>2</mn></msup><msub><mi>λ</mi><mi>i</mi></msub></mfrac></mrow><annotation encoding="application/x-tex">
+\boxed{
+\operatorname{Var}_i
+=
+\frac{\sigma^2}{\lambda_i}
+}
+</annotation></semantics></math></div></div>
+<p>对应的标准差为：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mo>Std</mo><mi>i</mi></msub><mo>=</mo><mfrac><mi>σ</mi><msqrt><msub><mi>λ</mi><mi>i</mi></msub></msqrt></mfrac></mrow><annotation encoding="application/x-tex">
+\boxed{
+\operatorname{Std}_i
+=
+\frac{\sigma}{\sqrt{\lambda_i}}
+}
+</annotation></semantics></math></div></div>
+<p>也就是说：</p>
+<ul>
+<li>特征值越大，曲率越大，不确定性越小。</li>
+<li>特征值越小，曲率越小，不确定性越大。</li>
+<li>特征值为零时，该方向在当前线性化模型中缺少约束。</li>
+</ul>
+<p>需要说明的是，对于满秩的线性高斯模型，上述协方差关系是精确的。对于一般的非线性最小二乘问题，它是固定 Jacobian 的局部一阶近似。</p>
+<h2 id="s3">三、把 SLAM 的变量分成两组</h2>
+<p>现在把问题放到 SLAM 或 Bundle Adjustment 中。</p>
+<p>假设优化变量包括 camera poses 和 3D landmarks。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝐱</mi><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><mi>𝐩</mi></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mo mathvariant="bold">ℓ</mo></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">
+\mathbf{x}
+=
+\begin{bmatrix}
+\mathbf{p}\\
+\boldsymbol{\ell}
+\end{bmatrix}
+</annotation></semantics></math></div></div>
+<p>其中：</p>
+<ul>
+<li><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>𝐩</mi><annotation encoding="application/x-tex">\mathbf{p}</annotation></semantics></math> 表示所有 camera poses。</li>
+<li><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mo mathvariant="bold">ℓ</mo><annotation encoding="application/x-tex">\boldsymbol{\ell}</annotation></semantics></math> 表示所有 3D landmarks。</li>
+</ul>
+<p>对于位姿变量，这里的参数增量可以理解为其局部切空间中的扰动。</p>
+<p>对应的 Jacobian 可以分成两部分。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>J</mi><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><msub><mi>J</mi><mi>p</mi></msub></mtd><mtd columnalign="center" style="text-align: center"><msub><mi>J</mi><mo>ℓ</mo></msub></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">
+J=
+\begin{bmatrix}
+J_p &amp; J_\ell
+\end{bmatrix}
+</annotation></semantics></math></div></div>
+<p>其中：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>J</mi><mi>p</mi></msub><mo>=</mo><mfrac><mrow><mi>∂</mi><mi>𝐫</mi></mrow><mrow><mi>∂</mi><mi>𝐩</mi></mrow></mfrac></mrow><annotation encoding="application/x-tex">
+J_p=\frac{\partial\mathbf{r}}{\partial\mathbf{p}}
+</annotation></semantics></math></div></div>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>J</mi><mo>ℓ</mo></msub><mo>=</mo><mfrac><mrow><mi>∂</mi><mi>𝐫</mi></mrow><mrow><mi>∂</mi><mo mathvariant="bold">ℓ</mo></mrow></mfrac></mrow><annotation encoding="application/x-tex">
+J_\ell=\frac{\partial\mathbf{r}}{\partial\boldsymbol{\ell}}
+</annotation></semantics></math></div></div>
+<p>于是：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mo>=</mo><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi></mrow><annotation encoding="application/x-tex">
+H=J^\top J
+</annotation></semantics></math></div></div>
+<p>将 Jacobian 的分块形式代入。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><msubsup><mi>J</mi><mi>p</mi><mi>⊤</mi></msubsup></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><msubsup><mi>J</mi><mo>ℓ</mo><mi>⊤</mi></msubsup></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><msub><mi>J</mi><mi>p</mi></msub></mtd><mtd columnalign="center" style="text-align: center"><msub><mi>J</mi><mo>ℓ</mo></msub></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">
+H=
+\begin{bmatrix}
+J_p^\top\\
+J_\ell^\top
+\end{bmatrix}
+\begin{bmatrix}
+J_p &amp; J_\ell
+\end{bmatrix}
+</annotation></semantics></math></div></div>
+<p>直接进行分块矩阵乘法。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><msubsup><mi>J</mi><mi>p</mi><mi>⊤</mi></msubsup><msub><mi>J</mi><mi>p</mi></msub></mtd><mtd columnalign="center" style="text-align: center"><msubsup><mi>J</mi><mi>p</mi><mi>⊤</mi></msubsup><msub><mi>J</mi><mo>ℓ</mo></msub></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><msubsup><mi>J</mi><mo>ℓ</mo><mi>⊤</mi></msubsup><msub><mi>J</mi><mi>p</mi></msub></mtd><mtd columnalign="center" style="text-align: center"><msubsup><mi>J</mi><mo>ℓ</mo><mi>⊤</mi></msubsup><msub><mi>J</mi><mo>ℓ</mo></msub></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">
+H=
+\begin{bmatrix}
+J_p^\top J_p &amp; J_p^\top J_\ell\\
+J_\ell^\top J_p &amp; J_\ell^\top J_\ell
+\end{bmatrix}
+</annotation></semantics></math></div></div>
+<p>令：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi><mo>=</mo><msubsup><mi>J</mi><mi>p</mi><mi>⊤</mi></msubsup><msub><mi>J</mi><mi>p</mi></msub></mrow><annotation encoding="application/x-tex">
+B=J_p^\top J_p
+</annotation></semantics></math></div></div>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mo>=</mo><msubsup><mi>J</mi><mo>ℓ</mo><mi>⊤</mi></msubsup><msub><mi>J</mi><mo>ℓ</mo></msub></mrow><annotation encoding="application/x-tex">
+C=J_\ell^\top J_\ell
+</annotation></semantics></math></div></div>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>E</mi><mo>=</mo><msubsup><mi>J</mi><mi>p</mi><mi>⊤</mi></msubsup><msub><mi>J</mi><mo>ℓ</mo></msub></mrow><annotation encoding="application/x-tex">
+E=J_p^\top J_\ell
+</annotation></semantics></math></div></div>
+<p>由于：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>E</mi><mi>⊤</mi></msup><mo>=</mo><msubsup><mi>J</mi><mo>ℓ</mo><mi>⊤</mi></msubsup><msub><mi>J</mi><mi>p</mi></msub></mrow><annotation encoding="application/x-tex">
+E^\top=J_\ell^\top J_p
+</annotation></semantics></math></div></div>
+<p>最终得到：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><mi>B</mi></mtd><mtd columnalign="center" style="text-align: center"><mi>E</mi></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><msup><mi>E</mi><mi>⊤</mi></msup></mtd><mtd columnalign="center" style="text-align: center"><mi>C</mi></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">
+\boxed{
+H=
+\begin{bmatrix}
+B &amp; E\\
+E^\top &amp; C
+\end{bmatrix}
+}
+</annotation></semantics></math></div></div>
+<p>这里可以给三个矩阵一个直观的理解。</p>
+<p><strong>矩阵 B</strong></p>
+<p>描述固定 landmarks 时，观测对 camera poses 的约束。</p>
+<p><strong>矩阵 C</strong></p>
+<p>描述固定 camera poses 时，观测对 landmarks 的约束。</p>
+<p><strong>矩阵 E</strong></p>
+<p>描述 camera poses 和 landmarks 之间的耦合关系。</p>
+<p>根据第二节的结论：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mrow><mi>δ</mi><mi>x</mi></mrow></msub><mo>=</mo><msup><mi>σ</mi><mn>2</mn></msup><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\Sigma_{\delta x}
+=
+\sigma^2 H^{-1}
+</annotation></semantics></math></div></div>
+<p>因此，接下来我们需要研究如下分块矩阵的逆。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><mi>B</mi></mtd><mtd columnalign="center" style="text-align: center"><mi>E</mi></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><msup><mi>E</mi><mi>⊤</mi></msup></mtd><mtd columnalign="center" style="text-align: center"><mi>C</mi></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup><annotation encoding="application/x-tex">
+\begin{bmatrix}
+B &amp; E\\
+E^\top &amp; C
+\end{bmatrix}^{-1}
+</annotation></semantics></math></div></div>
+<p>这就是 Schur Complement 出场的地方。</p>
+<h2 id="s4">四、Schur Complement 到底是怎么来的？</h2>
+<p>Schur Complement 本质上来自 Gaussian Elimination（高斯消元）。</p>
+<p>普通高斯消元通常以标量为单位进行操作，而这里我们以矩阵块为单位进行消元。</p>
+<p>先看优化问题对应的正规方程。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mi>Δ</mi><mi>𝐱</mi><mo>=</mo><mi>𝐛</mi></mrow><annotation encoding="application/x-tex">
+H\Delta\mathbf{x}=\mathbf{b}
+</annotation></semantics></math></div></div>
+<p>其中：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝐛</mi><mo>=</mo><mi>−</mi><msup><mi>J</mi><mi>⊤</mi></msup><mi>𝐫</mi></mrow><annotation encoding="application/x-tex">
+\mathbf{b}=-J^\top\mathbf{r}
+</annotation></semantics></math></div></div>
+<p>将它写成分块形式。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><mi>B</mi></mtd><mtd columnalign="center" style="text-align: center"><mi>E</mi></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><msup><mi>E</mi><mi>⊤</mi></msup></mtd><mtd columnalign="center" style="text-align: center"><mi>C</mi></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><mi>Δ</mi><mi>𝐩</mi></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mi>Δ</mi><mo mathvariant="bold">ℓ</mo></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><msub><mi>𝐛</mi><mi>p</mi></msub></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><msub><mi>𝐛</mi><mo>ℓ</mo></msub></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">
+\begin{bmatrix}
+B &amp; E\\
+E^\top &amp; C
+\end{bmatrix}
+\begin{bmatrix}
+\Delta\mathbf{p}\\
+\Delta\boldsymbol{\ell}
+\end{bmatrix}
+=
+\begin{bmatrix}
+\mathbf{b}_p\\
+\mathbf{b}_\ell
+\end{bmatrix}
+</annotation></semantics></math></div></div>
+<p>展开成两个方程。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi><mi>Δ</mi><mi>𝐩</mi><mo>+</mo><mi>E</mi><mi>Δ</mi><mo mathvariant="bold">ℓ</mo><mo>=</mo><msub><mi>𝐛</mi><mi>p</mi></msub></mrow><annotation encoding="application/x-tex">
+B\Delta\mathbf{p}
++
+E\Delta\boldsymbol{\ell}
+=
+\mathbf{b}_p
+\tag{1}
+</annotation></semantics></math></div><span class="eq-tag">(1)</span></div>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>E</mi><mi>⊤</mi></msup><mi>Δ</mi><mi>𝐩</mi><mo>+</mo><mi>C</mi><mi>Δ</mi><mo mathvariant="bold">ℓ</mo><mo>=</mo><msub><mi>𝐛</mi><mo>ℓ</mo></msub></mrow><annotation encoding="application/x-tex">
+E^\top\Delta\mathbf{p}
++
+C\Delta\boldsymbol{\ell}
+=
+\mathbf{b}_\ell
+\tag{2}
+</annotation></semantics></math></div><span class="eq-tag">(2)</span></div>
+<p>我们的目标是消去 landmarks 的更新量 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Δ</mi><mo mathvariant="bold">ℓ</mo></mrow><annotation encoding="application/x-tex">\Delta\boldsymbol{\ell}</annotation></semantics></math>，只保留 poses 的更新量 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Δ</mi><mi>𝐩</mi></mrow><annotation encoding="application/x-tex">\Delta\mathbf{p}</annotation></semantics></math>。</p>
+<p>从方程（2）出发。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mi>Δ</mi><mo mathvariant="bold">ℓ</mo><mo>=</mo><msub><mi>𝐛</mi><mo>ℓ</mo></msub><mo>−</mo><msup><mi>E</mi><mi>⊤</mi></msup><mi>Δ</mi><mi>𝐩</mi></mrow><annotation encoding="application/x-tex">
+C\Delta\boldsymbol{\ell}
+=
+\mathbf{b}_\ell-E^\top\Delta\mathbf{p}
+</annotation></semantics></math></div></div>
+<p>假设 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>C</mi><annotation encoding="application/x-tex">C</annotation></semantics></math> 可逆，则：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Δ</mi><mo mathvariant="bold">ℓ</mo><mo>=</mo><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>𝐛</mi><mo>ℓ</mo></msub><mo>−</mo><msup><mi>E</mi><mi>⊤</mi></msup><mi>Δ</mi><mi>𝐩</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">
+\Delta\boldsymbol{\ell}
+=
+C^{-1}
+(\mathbf{b}_\ell-E^\top\Delta\mathbf{p})
+</annotation></semantics></math></div></div>
+<p>将它代入方程（1）。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi><mi>Δ</mi><mi>𝐩</mi><mo>+</mo><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>𝐛</mi><mo>ℓ</mo></msub><mo>−</mo><msup><mi>E</mi><mi>⊤</mi></msup><mi>Δ</mi><mi>𝐩</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>=</mo><msub><mi>𝐛</mi><mi>p</mi></msub></mrow><annotation encoding="application/x-tex">
+B\Delta\mathbf{p}
++
+EC^{-1}
+(\mathbf{b}_\ell-E^\top\Delta\mathbf{p})
+=
+\mathbf{b}_p
+</annotation></semantics></math></div></div>
+<p>展开得到：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right"><mi>B</mi><mi>Δ</mi><mi>𝐩</mi></mtd><mtd columnalign="left" style="text-align: left"><mi>+</mi><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msub><mi>𝐛</mi><mo>ℓ</mo></msub></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"></mtd><mtd columnalign="left" style="text-align: left"><mi>−</mi><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup><mi>Δ</mi><mi>𝐩</mi><mo>=</mo><msub><mi>𝐛</mi><mi>p</mi></msub></mtd></mtr></mtable><annotation encoding="application/x-tex">
+\begin{aligned}
+B\Delta\mathbf{p}
+&amp;+EC^{-1}\mathbf{b}_\ell\\
+&amp;-EC^{-1}E^\top\Delta\mathbf{p}
+=\mathbf{b}_p
+\end{aligned}
+</annotation></semantics></math></div></div>
+<p>把包含 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Δ</mi><mi>𝐩</mi></mrow><annotation encoding="application/x-tex">\Delta\mathbf{p}</annotation></semantics></math> 的项合并。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mo stretchy="true" form="prefix">(</mo><mi>B</mi><mo>−</mo><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup><mo stretchy="true" form="postfix">)</mo></mrow><mi>Δ</mi><mi>𝐩</mi><mo>=</mo><msub><mi>𝐛</mi><mi>p</mi></msub><mo>−</mo><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msub><mi>𝐛</mi><mo>ℓ</mo></msub></mrow><annotation encoding="application/x-tex">
+(B-EC^{-1}E^\top)\Delta\mathbf{p}
+=
+\mathbf{b}_p-EC^{-1}\mathbf{b}_\ell
+</annotation></semantics></math></div></div>
+<p>我们发现，消去 landmarks 之后，原本的 Hessian block <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>B</mi><annotation encoding="application/x-tex">B</annotation></semantics></math> 变成了一个新的矩阵。</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>=</mo><mi>B</mi><mo>−</mo><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup></mrow><annotation encoding="application/x-tex">
+\boxed{
+S=B-EC^{-1}E^\top
+}
+</annotation></semantics></math></div></div>
+<p>这就是 Schur Complement（舒尔补）。</p>
+<p>相应地，原来的正规方程被简化为：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mi>Δ</mi><mi>𝐩</mi><mo>=</mo><msub><mi>𝐛</mi><mi>p</mi></msub><mo>−</mo><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msub><mi>𝐛</mi><mo>ℓ</mo></msub></mrow><annotation encoding="application/x-tex">
+\boxed{
+S\Delta\mathbf{p}
+=
+\mathbf{b}_p-EC^{-1}\mathbf{b}_\ell
+}
+</annotation></semantics></math></div></div>
+<p>现在，我们可以先求解 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Δ</mi><mi>𝐩</mi></mrow><annotation encoding="application/x-tex">\Delta\mathbf{p}</annotation></semantics></math>，然后通过回代得到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Δ</mi><mo mathvariant="bold">ℓ</mo></mrow><annotation encoding="application/x-tex">\Delta\boldsymbol{\ell}</annotation></semantics></math>。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Δ</mi><mo mathvariant="bold">ℓ</mo><mo>=</mo><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>𝐛</mi><mo>ℓ</mo></msub><mo>−</mo><msup><mi>E</mi><mi>⊤</mi></msup><mi>Δ</mi><mi>𝐩</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">
+\Delta\boldsymbol{\ell}
+=
+C^{-1}
+(\mathbf{b}_\ell-E^\top\Delta\mathbf{p})
+</annotation></semantics></math></div></div>
+<p>整个过程就是对分块线性方程组进行高斯消元。</p>
+<h3 id="为什么这个操作在-ba-中尤其有用">4.1 为什么这个操作在 BA 中尤其有用？</h3>
+<p>在传统的 Bundle Adjustment 中，每一个重投影残差通常只涉及一个 camera pose 和一个 landmark。</p>
+<p>假设我们有 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>N</mi><annotation encoding="application/x-tex">N</annotation></semantics></math> 个独立的 3D landmarks，那么 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>C</mi><annotation encoding="application/x-tex">C</annotation></semantics></math> 通常具有 block-diagonal（分块对角）结构。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><msub><mi>C</mi><mn>1</mn></msub></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mi>⋯</mi></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><msub><mi>C</mi><mn>2</mn></msub></mtd><mtd columnalign="center" style="text-align: center"><mi>⋯</mi></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mi>⋮</mi></mtd><mtd columnalign="center" style="text-align: center"><mi>⋮</mi></mtd><mtd columnalign="center" style="text-align: center"><mo>⋱</mo></mtd><mtd columnalign="center" style="text-align: center"><mi>⋮</mi></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mi>⋯</mi></mtd><mtd columnalign="center" style="text-align: center"><msub><mi>C</mi><mi>N</mi></msub></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">
+C=
+\begin{bmatrix}
+C_1 &amp; 0 &amp; \cdots &amp; 0\\
+0 &amp; C_2 &amp; \cdots &amp; 0\\
+\vdots &amp; \vdots &amp; \ddots &amp; \vdots\\
+0 &amp; 0 &amp; \cdots &amp; C_N
+\end{bmatrix}
+</annotation></semantics></math></div></div>
+<p>对于普通的三维空间点，每个矩阵块只有：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>C</mi><mi>i</mi></msub><mo>∈</mo><msup><mi>ℝ</mi><mrow><mn>3</mn><mo>×</mo><mn>3</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+C_i\in\mathbb{R}^{3\times3}
+</annotation></semantics></math></div></div>
+<p>因此，当这些矩阵块可逆时：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><msubsup><mi>C</mi><mn>1</mn><mrow><mi>−</mi><mn>1</mn></mrow></msubsup></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mi>⋯</mi></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><msubsup><mi>C</mi><mn>2</mn><mrow><mi>−</mi><mn>1</mn></mrow></msubsup></mtd><mtd columnalign="center" style="text-align: center"><mi>⋯</mi></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mi>⋮</mi></mtd><mtd columnalign="center" style="text-align: center"><mi>⋮</mi></mtd><mtd columnalign="center" style="text-align: center"><mo>⋱</mo></mtd><mtd columnalign="center" style="text-align: center"><mi>⋮</mi></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mi>⋯</mi></mtd><mtd columnalign="center" style="text-align: center"><msubsup><mi>C</mi><mi>N</mi><mrow><mi>−</mi><mn>1</mn></mrow></msubsup></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">
+C^{-1}=
+\begin{bmatrix}
+C_1^{-1} &amp; 0 &amp; \cdots &amp; 0\\
+0 &amp; C_2^{-1} &amp; \cdots &amp; 0\\
+\vdots &amp; \vdots &amp; \ddots &amp; \vdots\\
+0 &amp; 0 &amp; \cdots &amp; C_N^{-1}
+\end{bmatrix}
+</annotation></semantics></math></div></div>
+<p>这意味着我们可以将一个非常大的矩阵求解问题，分解成大量相互独立的小规模矩阵求解问题。</p>
+<p>这也是 Schur Complement 在 BA 中如此重要的原因之一。</p>
+<p>不过，到目前为止，我们只是求解了正规方程，还没有证明 Schur Complement 的逆为什么对应 pose covariance。</p>
+<p>下面补上这一步。</p>
+<h2 id="s5">五、利用 Schur Complement 求整个 Hessian 的逆</h2>
+<p>我们已经知道：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><mi>B</mi></mtd><mtd columnalign="center" style="text-align: center"><mi>E</mi></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><msup><mi>E</mi><mi>⊤</mi></msup></mtd><mtd columnalign="center" style="text-align: center"><mi>C</mi></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">
+H=
+\begin{bmatrix}
+B &amp; E\\
+E^\top &amp; C
+\end{bmatrix}
+</annotation></semantics></math></div></div>
+<p>假设它的逆矩阵为：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><mi>X</mi></mtd><mtd columnalign="center" style="text-align: center"><mi>Y</mi></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mi>Z</mi></mtd><mtd columnalign="center" style="text-align: center"><mi>W</mi></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">
+H^{-1}=
+\begin{bmatrix}
+X &amp; Y\\
+Z &amp; W
+\end{bmatrix}
+</annotation></semantics></math></div></div>
+<p>根据逆矩阵的定义：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo>=</mo><mi>I</mi></mrow><annotation encoding="application/x-tex">
+HH^{-1}=I
+</annotation></semantics></math></div></div>
+<p>因此：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><mi>B</mi></mtd><mtd columnalign="center" style="text-align: center"><mi>E</mi></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><msup><mi>E</mi><mi>⊤</mi></msup></mtd><mtd columnalign="center" style="text-align: center"><mi>C</mi></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><mi>X</mi></mtd><mtd columnalign="center" style="text-align: center"><mi>Y</mi></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mi>Z</mi></mtd><mtd columnalign="center" style="text-align: center"><mi>W</mi></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><mi>I</mi></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mi>I</mi></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">
+\begin{bmatrix}
+B &amp; E\\
+E^\top &amp; C
+\end{bmatrix}
+\begin{bmatrix}
+X &amp; Y\\
+Z &amp; W
+\end{bmatrix}
+=
+\begin{bmatrix}
+I &amp; 0\\
+0 &amp; I
+\end{bmatrix}
+</annotation></semantics></math></div></div>
+<p>展开得到四个方程。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi><mi>X</mi><mo>+</mo><mi>E</mi><mi>Z</mi><mo>=</mo><mi>I</mi></mrow><annotation encoding="application/x-tex">
+BX+EZ=I
+\tag{3}
+</annotation></semantics></math></div><span class="eq-tag">(3)</span></div>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi><mi>Y</mi><mo>+</mo><mi>E</mi><mi>W</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">
+BY+EW=0
+\tag{4}
+</annotation></semantics></math></div><span class="eq-tag">(4)</span></div>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>E</mi><mi>⊤</mi></msup><mi>X</mi><mo>+</mo><mi>C</mi><mi>Z</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">
+E^\top X+CZ=0
+\tag{5}
+</annotation></semantics></math></div><span class="eq-tag">(5)</span></div>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>E</mi><mi>⊤</mi></msup><mi>Y</mi><mo>+</mo><mi>C</mi><mi>W</mi><mo>=</mo><mi>I</mi></mrow><annotation encoding="application/x-tex">
+E^\top Y+CW=I
+\tag{6}
+</annotation></semantics></math></div><span class="eq-tag">(6)</span></div>
+<h3 id="求左上角的矩阵-x">5.1 求左上角的矩阵 X</h3>
+<p>从方程（5）得到：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mi>Z</mi><mo>=</mo><mi>−</mi><msup><mi>E</mi><mi>⊤</mi></msup><mi>X</mi></mrow><annotation encoding="application/x-tex">
+CZ=-E^\top X
+</annotation></semantics></math></div></div>
+<p>因此：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Z</mi><mo>=</mo><mi>−</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup><mi>X</mi></mrow><annotation encoding="application/x-tex">
+Z=-C^{-1}E^\top X
+</annotation></semantics></math></div></div>
+<p>将它代入方程（3）。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi><mi>X</mi><mo>+</mo><mi>E</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>−</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup><mi>X</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>=</mo><mi>I</mi></mrow><annotation encoding="application/x-tex">
+BX+E(-C^{-1}E^\top X)=I
+</annotation></semantics></math></div></div>
+<p>展开：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi><mi>X</mi><mo>−</mo><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup><mi>X</mi><mo>=</mo><mi>I</mi></mrow><annotation encoding="application/x-tex">
+BX-EC^{-1}E^\top X=I
+</annotation></semantics></math></div></div>
+<p>提取公共项 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>X</mi><annotation encoding="application/x-tex">X</annotation></semantics></math>。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mo stretchy="true" form="prefix">(</mo><mi>B</mi><mo>−</mo><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup><mo stretchy="true" form="postfix">)</mo></mrow><mi>X</mi><mo>=</mo><mi>I</mi></mrow><annotation encoding="application/x-tex">
+(B-EC^{-1}E^\top)X=I
+</annotation></semantics></math></div></div>
+<p>回忆上一节定义的 Schur Complement。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>=</mo><mi>B</mi><mo>−</mo><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup></mrow><annotation encoding="application/x-tex">
+S=B-EC^{-1}E^\top
+</annotation></semantics></math></div></div>
+<p>于是：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mi>X</mi><mo>=</mo><mi>I</mi></mrow><annotation encoding="application/x-tex">
+SX=I
+</annotation></semantics></math></div></div>
+<p>因此：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>X</mi><mo>=</mo><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\boxed{
+X=S^{-1}
+}
+</annotation></semantics></math></div></div>
+<p>也就是说：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>p</mi><mi>p</mi></mrow></msub><mo>=</mo><msup><mrow><mo stretchy="true" form="prefix">(</mo><mi>B</mi><mo>−</mo><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\boxed{
+(H^{-1})_{pp}
+=
+(B-EC^{-1}E^\top)^{-1}
+}
+</annotation></semantics></math></div></div>
+<p>这是整篇文章最重要的等式之一。</p>
+<p><strong>Hessian 逆矩阵的左上角，恰好就是 Schur Complement 的逆。</strong></p>
+<p>特别注意下面这两个操作的区别。</p>
+<p>先对整个矩阵求逆，再取左上角：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>p</mi><mi>p</mi></mrow></msub><mo>=</mo><msup><mrow><mo stretchy="true" form="prefix">(</mo><mi>B</mi><mo>−</mo><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+(H^{-1})_{pp}
+=
+(B-EC^{-1}E^\top)^{-1}
+</annotation></semantics></math></div></div>
+<p>先取左上角，再求逆：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>H</mi><mrow><mi>p</mi><mi>p</mi></mrow></msub><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo>=</mo><msup><mi>B</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+(H_{pp})^{-1}=B^{-1}
+</annotation></semantics></math></div></div>
+<p>一般情况下：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>p</mi><mi>p</mi></mrow></msub><mo>≠</mo><msup><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>H</mi><mrow><mi>p</mi><mi>p</mi></mrow></msub><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\boxed{
+(H^{-1})_{pp}
+\neq
+(H_{pp})^{-1}
+}
+</annotation></semantics></math></div></div>
+<p>这两个操作的顺序非常重要。</p>
+<h3 id="求其余三个矩阵块">5.2 求其余三个矩阵块</h3>
+<p>我们已经知道：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>X</mi><mo>=</mo><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+X=S^{-1}
+</annotation></semantics></math></div></div>
+<p>代入之前得到的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>Z</mi><annotation encoding="application/x-tex">Z</annotation></semantics></math>。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Z</mi><mo>=</mo><mi>−</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup><mi>X</mi></mrow><annotation encoding="application/x-tex">
+Z=-C^{-1}E^\top X
+</annotation></semantics></math></div></div>
+<p>于是：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Z</mi><mo>=</mo><mi>−</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\boxed{
+Z=-C^{-1}E^\top S^{-1}
+}
+</annotation></semantics></math></div></div>
+<p>因为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>H</mi><annotation encoding="application/x-tex">H</annotation></semantics></math> 对称正定，所以 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><annotation encoding="application/x-tex">H^{-1}</annotation></semantics></math> 也对称。</p>
+<p>因此：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Y</mi><mo>=</mo><msup><mi>Z</mi><mi>⊤</mi></msup></mrow><annotation encoding="application/x-tex">
+Y=Z^\top
+</annotation></semantics></math></div></div>
+<p>即：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Y</mi><mo>=</mo><mi>−</mi><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\boxed{
+Y=-S^{-1}EC^{-1}
+}
+</annotation></semantics></math></div></div>
+<p>最后，从方程（6）得到：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>E</mi><mi>⊤</mi></msup><mi>Y</mi><mo>+</mo><mi>C</mi><mi>W</mi><mo>=</mo><mi>I</mi></mrow><annotation encoding="application/x-tex">
+E^\top Y+CW=I
+</annotation></semantics></math></div></div>
+<p>整理：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>W</mi><mo>=</mo><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mrow><mo stretchy="true" form="prefix">(</mo><mi>I</mi><mo>−</mo><msup><mi>E</mi><mi>⊤</mi></msup><mi>Y</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">
+W=C^{-1}(I-E^\top Y)
+</annotation></semantics></math></div></div>
+<p>代入 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>Y</mi><annotation encoding="application/x-tex">Y</annotation></semantics></math>。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>W</mi><mo>=</mo><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mrow><mo stretchy="true" form="prefix">(</mo><mi>I</mi><mo>+</mo><msup><mi>E</mi><mi>⊤</mi></msup><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">
+W=C^{-1}(I+E^\top S^{-1}EC^{-1})
+</annotation></semantics></math></div></div>
+<p>展开得到：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>W</mi><mo>=</mo><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo>+</mo><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\boxed{
+W=C^{-1}+C^{-1}E^\top S^{-1}EC^{-1}
+}
+</annotation></semantics></math></div></div>
+<h3 id="完整的分块矩阵求逆公式">5.3 完整的分块矩阵求逆公式</h3>
+<p>为了避免公式过长，我们再定义一个辅助矩阵。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi><mo>=</mo><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+K=EC^{-1}
+</annotation></semantics></math></div></div>
+<p>那么，整个 Hessian 的逆可以简洁地写成：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><mi>X</mi></mtd><mtd columnalign="center" style="text-align: center"><mi>Y</mi></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mi>Z</mi></mtd><mtd columnalign="center" style="text-align: center"><mi>W</mi></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">
+H^{-1}=
+\begin{bmatrix}
+X &amp; Y\\
+Z &amp; W
+\end{bmatrix}
+</annotation></semantics></math></div></div>
+<p>其中：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right"><mi>X</mi></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"><mi>Y</mi></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><mi>−</mi><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mi>K</mi></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"><mi>Z</mi></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><mi>−</mi><msup><mi>K</mi><mi>⊤</mi></msup><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"><mi>W</mi></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo>+</mo><msup><mi>K</mi><mi>⊤</mi></msup><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mi>K</mi></mtd></mtr></mtable><annotation encoding="application/x-tex">
+\begin{aligned}
+X&amp;=S^{-1}\\
+Y&amp;=-S^{-1}K\\
+Z&amp;=-K^\top S^{-1}\\
+W&amp;=C^{-1}+K^\top S^{-1}K
+\end{aligned}
+</annotation></semantics></math></div></div>
+<p>合并起来得到：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mtd><mtd columnalign="center" style="text-align: center"><mi>−</mi><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mi>K</mi></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mi>−</mi><msup><mi>K</mi><mi>⊤</mi></msup><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mtd><mtd columnalign="center" style="text-align: center"><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo>+</mo><msup><mi>K</mi><mi>⊤</mi></msup><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mi>K</mi></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">
+H^{-1}=
+\begin{bmatrix}
+S^{-1} &amp; -S^{-1}K\\
+-K^\top S^{-1} &amp; C^{-1}+K^\top S^{-1}K
+\end{bmatrix}
+</annotation></semantics></math></div></div>
+<p>其中：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>=</mo><mi>B</mi><mo>−</mo><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup></mrow><annotation encoding="application/x-tex">
+\boxed{
+S=B-EC^{-1}E^\top
+}
+</annotation></semantics></math></div></div>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi><mo>=</mo><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+K=EC^{-1}
+</annotation></semantics></math></div></div>
+<p>到这里，Schur Complement 和 Hessian inverse 就真正联系起来了。</p>
+<h2 id="s6">六、为什么 pose 的 uncertainty 是 Schur Complement 的逆？</h2>
+<p>回到第二节的结论。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mrow><mi>δ</mi><mi>x</mi></mrow></msub><mo>=</mo><msup><mi>σ</mi><mn>2</mn></msup><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\Sigma_{\delta x}
+=
+\sigma^2 H^{-1}
+</annotation></semantics></math></div></div>
+<p>由于参数被分成 poses 和 landmarks 两组，因此它们的联合协方差可以写成：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mrow><mi>δ</mi><mi>x</mi></mrow></msub><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><msub><mi>Σ</mi><mrow><mi>p</mi><mi>p</mi></mrow></msub></mtd><mtd columnalign="center" style="text-align: center"><msub><mi>Σ</mi><mrow><mi>p</mi><mo>ℓ</mo></mrow></msub></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><msub><mi>Σ</mi><mrow><mo>ℓ</mo><mi>p</mi></mrow></msub></mtd><mtd columnalign="center" style="text-align: center"><msub><mi>Σ</mi><mrow><mo>ℓ</mo><mo>ℓ</mo></mrow></msub></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">
+\Sigma_{\delta x}
+=
+\begin{bmatrix}
+\Sigma_{pp} &amp; \Sigma_{p\ell}\\
+\Sigma_{\ell p} &amp; \Sigma_{\ell\ell}
+\end{bmatrix}
+</annotation></semantics></math></div></div>
+<p>其中：</p>
+<ul>
+<li><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>Σ</mi><mrow><mi>p</mi><mi>p</mi></mrow></msub><annotation encoding="application/x-tex">\Sigma_{pp}</annotation></semantics></math> 是 camera poses 的边缘协方差。</li>
+<li><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>Σ</mi><mrow><mo>ℓ</mo><mo>ℓ</mo></mrow></msub><annotation encoding="application/x-tex">\Sigma_{\ell\ell}</annotation></semantics></math> 是 landmarks 的边缘协方差。</li>
+<li><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>Σ</mi><mrow><mi>p</mi><mo>ℓ</mo></mrow></msub><annotation encoding="application/x-tex">\Sigma_{p\ell}</annotation></semantics></math> 描述 poses 和 landmarks 之间的交叉协方差。</li>
+</ul>
+<p>现在，我们只关心 camera poses 的 uncertainty。</p>
+<p>根据上一节的分块矩阵求逆公式：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>p</mi><mi>p</mi></mrow></msub><mo>=</mo><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+(H^{-1})_{pp}=S^{-1}
+</annotation></semantics></math></div></div>
+<p>因此，在局部线性高斯模型中：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mrow><mi>p</mi><mi>p</mi></mrow></msub><mo>=</mo><msup><mi>σ</mi><mn>2</mn></msup><msub><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>p</mi><mi>p</mi></mrow></msub></mrow><annotation encoding="application/x-tex">
+\Sigma_{pp}
+=
+\sigma^2(H^{-1})_{pp}
+</annotation></semantics></math></div></div>
+<p>也就是：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mrow><mi>p</mi><mi>p</mi></mrow></msub><mo>=</mo><msup><mi>σ</mi><mn>2</mn></msup><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\Sigma_{pp}=\sigma^2 S^{-1}
+</annotation></semantics></math></div></div>
+<p>代入 Schur Complement 的定义。</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mi>p</mi></msub><mo>=</mo><msup><mi>σ</mi><mn>2</mn></msup><msup><mrow><mo stretchy="true" form="prefix">(</mo><mi>B</mi><mo>−</mo><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\boxed{
+\Sigma_p
+=
+\sigma^2(B-EC^{-1}E^\top)^{-1}
+}
+</annotation></semantics></math></div></div>
+<p>这就是我们要找的最终结果。</p>
+<h3 id="为什么不能直接使用-b-的逆">6.1 为什么不能直接使用 B 的逆？</h3>
+<p>这是一个非常容易混淆的问题。</p>
+<p>如果只看 Hessian 中 pose 对应的部分：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi><mo>=</mo><msubsup><mi>J</mi><mi>p</mi><mi>⊤</mi></msubsup><msub><mi>J</mi><mi>p</mi></msub></mrow><annotation encoding="application/x-tex">
+B=J_p^\top J_p
+</annotation></semantics></math></div></div>
+<p>似乎可以直接认为：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mi>p</mi></msub><mover><mo>=</mo><mo accent="false">?</mo></mover><msup><mi>σ</mi><mn>2</mn></msup><msup><mi>B</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\Sigma_p\overset{?}{=}\sigma^2B^{-1}
+</annotation></semantics></math></div></div>
+<p>但这个计算隐含了一个重要假设。</p>
+<p><strong>Landmarks 的位置完全已知，不存在位置不确定性。</strong></p>
+<p>为了理解这一点，我们可以从概率统计的角度重新看待整个问题。</p>
+<p>假设参数扰动服从联合高斯分布。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><mi>δ</mi><mi>𝐩</mi></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mi>δ</mi><mo mathvariant="bold">ℓ</mo></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow><mo>∼</mo><mi>𝒩</mi><mrow><mo stretchy="true" form="prefix">(</mo><mn>𝟎</mn><mo>,</mo><mi>Σ</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">
+\begin{bmatrix}
+\delta\mathbf{p}\\
+\delta\boldsymbol{\ell}
+\end{bmatrix}
+\sim
+\mathcal{N}(\mathbf{0},\Sigma)
+</annotation></semantics></math></div></div>
+<p>它的信息矩阵（information matrix），也称作精度矩阵（precision matrix），为：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Ω</mi><mo>=</mo><msup><mi>Σ</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\Omega=\Sigma^{-1}
+</annotation></semantics></math></div></div>
+<p>由于：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Σ</mi><mo>=</mo><msup><mi>σ</mi><mn>2</mn></msup><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\Sigma=\sigma^2 H^{-1}
+</annotation></semantics></math></div></div>
+<p>所以：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Ω</mi><mo>=</mo><mfrac><mn>1</mn><msup><mi>σ</mi><mn>2</mn></msup></mfrac><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><mi>B</mi></mtd><mtd columnalign="center" style="text-align: center"><mi>E</mi></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><msup><mi>E</mi><mi>⊤</mi></msup></mtd><mtd columnalign="center" style="text-align: center"><mi>C</mi></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">
+\Omega
+=
+\frac{1}{\sigma^2}
+\begin{bmatrix}
+B &amp; E\\
+E^\top &amp; C
+\end{bmatrix}
+</annotation></semantics></math></div></div>
+<p>对于联合高斯分布，固定 landmarks 后，pose 的条件协方差（conditional covariance）为：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mrow><mi>p</mi><mo>∣</mo><mo>ℓ</mo></mrow></msub><mo>=</mo><msup><mi>σ</mi><mn>2</mn></msup><msup><mi>B</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\boxed{
+\Sigma_{p\mid\ell}
+=
+\sigma^2B^{-1}
+}
+</annotation></semantics></math></div></div>
+<p>而当 landmarks 的位置也存在不确定性，需要把它们边缘化（marginalization）时，pose 的边缘协方差（marginal covariance）为：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mi>p</mi></msub><mo>=</mo><msup><mi>σ</mi><mn>2</mn></msup><msup><mrow><mo stretchy="true" form="prefix">(</mo><mi>B</mi><mo>−</mo><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\boxed{
+\Sigma_p
+=
+\sigma^2(B-EC^{-1}E^\top)^{-1}
+}
+</annotation></semantics></math></div></div>
+<p>这两个公式分别对应两个不同的问题。</p>
+<p><strong>问题一：如果我完全知道所有 3D landmarks 的位置，那么 camera pose 有多大的不确定性？</strong></p>
+<p>答案是：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mrow><mi>p</mi><mo>∣</mo><mo>ℓ</mo></mrow></msub><mo>=</mo><msup><mi>σ</mi><mn>2</mn></msup><msup><mi>B</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\Sigma_{p\mid\ell}=\sigma^2B^{-1}
+</annotation></semantics></math></div></div>
+<p><strong>问题二：如果我需要同时估计 camera poses 和 3D landmarks，那么 camera pose 本身有多大的不确定性？</strong></p>
+<p>答案是：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mi>p</mi></msub><mo>=</mo><msup><mi>σ</mi><mn>2</mn></msup><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\Sigma_p=\sigma^2S^{-1}
+</annotation></semantics></math></div></div>
+<p>这两个问题的区别，正是有没有考虑 landmarks 本身的不确定性。</p>
+<h3 id="为什么-marginal-uncertainty-更大">6.2 为什么 marginal uncertainty 更大？</h3>
+<p>接下来，我们可以从数学上证明这一点。</p>
+<p>由于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>C</mi><annotation encoding="application/x-tex">C</annotation></semantics></math> 是对称正定矩阵，因此：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo>≻</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">
+C^{-1}\succ0
+</annotation></semantics></math></div></div>
+<p>对于任意向量 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>𝐯</mi><annotation encoding="application/x-tex">\mathbf{v}</annotation></semantics></math>，有：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right"><msup><mi>𝐯</mi><mi>⊤</mi></msup><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup><mi>𝐯</mi></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><msup><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>E</mi><mi>⊤</mi></msup><mi>𝐯</mi><mo stretchy="true" form="postfix">)</mo></mrow><mi>⊤</mi></msup><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>E</mi><mi>⊤</mi></msup><mi>𝐯</mi><mo stretchy="true" form="postfix">)</mo></mrow></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"></mtd><mtd columnalign="left" style="text-align: left"><mo>≥</mo><mn>0</mn></mtd></mtr></mtable><annotation encoding="application/x-tex">
+\begin{aligned}
+\mathbf{v}^\top EC^{-1}E^\top\mathbf{v}
+&amp;=(E^\top\mathbf{v})^\top
+C^{-1}(E^\top\mathbf{v})\\
+&amp;\geq0
+\end{aligned}
+</annotation></semantics></math></div></div>
+<p>因此：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup><mo>≽</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">
+EC^{-1}E^\top\succeq0
+</annotation></semantics></math></div></div>
+<p>而 Schur Complement 为：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>=</mo><mi>B</mi><mo>−</mo><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup></mrow><annotation encoding="application/x-tex">
+S=B-EC^{-1}E^\top
+</annotation></semantics></math></div></div>
+<p>所以：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>≼</mo><mi>B</mi></mrow><annotation encoding="application/x-tex">
+S\preceq B
+</annotation></semantics></math></div></div>
+<p>在整个 Hessian 对称正定的前提下，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>S</mi><annotation encoding="application/x-tex">S</annotation></semantics></math> 也正定。</p>
+<p>于是：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mo>≺</mo><mi>S</mi><mo>≼</mo><mi>B</mi></mrow><annotation encoding="application/x-tex">
+0\prec S\preceq B
+</annotation></semantics></math></div></div>
+<p>对于正定矩阵，求逆会反转 Loewner 半正定序。</p>
+<p>因此：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo>≽</mo><msup><mi>B</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+S^{-1}\succeq B^{-1}
+</annotation></semantics></math></div></div>
+<p>两边同时乘以 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>σ</mi><mn>2</mn></msup><annotation encoding="application/x-tex">\sigma^2</annotation></semantics></math>。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>σ</mi><mn>2</mn></msup><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo>≽</mo><msup><mi>σ</mi><mn>2</mn></msup><msup><mi>B</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\sigma^2S^{-1}\succeq\sigma^2B^{-1}
+</annotation></semantics></math></div></div>
+<p>最终得到：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mi>p</mi></msub><mo>≽</mo><msub><mi>Σ</mi><mrow><mi>p</mi><mo>∣</mo><mo>ℓ</mo></mrow></msub></mrow><annotation encoding="application/x-tex">
+\boxed{
+\Sigma_p\succeq\Sigma_{p\mid\ell}
+}
+</annotation></semantics></math></div></div>
+<p>这里的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mo>≽</mo><annotation encoding="application/x-tex">\succeq</annotation></semantics></math> 表示两个矩阵之差为半正定矩阵。</p>
+<p>换句话说，对于任意方向 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>𝐯</mi><annotation encoding="application/x-tex">\mathbf{v}</annotation></semantics></math>，都有：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>𝐯</mi><mi>⊤</mi></msup><msub><mi>Σ</mi><mi>p</mi></msub><mi>𝐯</mi><mo>≥</mo><msup><mi>𝐯</mi><mi>⊤</mi></msup><msub><mi>Σ</mi><mrow><mi>p</mi><mo>∣</mo><mo>ℓ</mo></mrow></msub><mi>𝐯</mi></mrow><annotation encoding="application/x-tex">
+\mathbf{v}^\top\Sigma_p\mathbf{v}
+\geq
+\mathbf{v}^\top\Sigma_{p\mid\ell}\mathbf{v}
+</annotation></semantics></math></div></div>
+<p>这个结论的物理意义非常清晰。</p>
+<p><strong>当我们不知道 landmarks 的精确位置时，对 camera pose 的估计不可能比 landmarks 完全已知时更加确定。</strong></p>
+<p>如果 poses 和 landmarks 之间完全没有耦合，即：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>E</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">
+E=0
+</annotation></semantics></math></div></div>
+<p>那么：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>=</mo><mi>B</mi></mrow><annotation encoding="application/x-tex">
+S=B
+</annotation></semantics></math></div></div>
+<p>此时两种协方差才完全相等。</p>
+<h3 id="一个简单的数值例子">6.3 一个简单的数值例子</h3>
+<p>假设我们只有一个标量 pose 参数和一个标量 landmark 参数。</p>
+<p>对应的 Hessian 为：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><mn>2</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>1</mn></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mn>1</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>2</mn></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">
+H=
+\begin{bmatrix}
+2 &amp; 1\\
+1 &amp; 2
+\end{bmatrix}
+</annotation></semantics></math></div></div>
+<p>也就是：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi><mo>=</mo><mn>2</mn><mo>,</mo><mspace width="2.0em"></mspace><mi>E</mi><mo>=</mo><mn>1</mn><mo>,</mo><mspace width="2.0em"></mspace><mi>C</mi><mo>=</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">
+B=2,\qquad E=1,\qquad C=2
+</annotation></semantics></math></div></div>
+<p>首先考虑 landmark 完全已知的情况。</p>
+<p>此时，pose 的条件方差为：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mrow><mi>p</mi><mo>∣</mo><mo>ℓ</mo></mrow></msub><mo>=</mo><msup><mi>σ</mi><mn>2</mn></msup><msup><mi>B</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\Sigma_{p\mid\ell}
+=
+\sigma^2B^{-1}
+</annotation></semantics></math></div></div>
+<p>因此：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mrow><mi>p</mi><mo>∣</mo><mo>ℓ</mo></mrow></msub><mo>=</mo><mfrac><msup><mi>σ</mi><mn>2</mn></msup><mn>2</mn></mfrac></mrow><annotation encoding="application/x-tex">
+\boxed{
+\Sigma_{p\mid\ell}
+=
+\frac{\sigma^2}{2}
+}
+</annotation></semantics></math></div></div>
+<p>接下来考虑 landmark 也是待估计变量的情况。</p>
+<p>计算 Schur Complement。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right"><mi>S</mi></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><mi>B</mi><mo>−</mo><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><mn>2</mn><mo>−</mo><mn>1</mn><mo>×</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mo>×</mo><mn>1</mn></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><mfrac><mn>3</mn><mn>2</mn></mfrac></mtd></mtr></mtable><annotation encoding="application/x-tex">
+\begin{aligned}
+S
+&amp;=B-EC^{-1}E^\top\\
+&amp;=2-1\times\frac{1}{2}\times1\\
+&amp;=\frac{3}{2}
+\end{aligned}
+</annotation></semantics></math></div></div>
+<p>因此，pose 的边缘方差为：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mi>p</mi></msub><mo>=</mo><msup><mi>σ</mi><mn>2</mn></msup><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\Sigma_p
+=
+\sigma^2S^{-1}
+</annotation></semantics></math></div></div>
+<p>即：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mi>p</mi></msub><mo>=</mo><mfrac><mrow><mn>2</mn><msup><mi>σ</mi><mn>2</mn></msup></mrow><mn>3</mn></mfrac></mrow><annotation encoding="application/x-tex">
+\boxed{
+\Sigma_p=\frac{2\sigma^2}{3}
+}
+</annotation></semantics></math></div></div>
+<p>我们也可以直接对整个 Hessian 求逆来验证这一点。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo>=</mo><mfrac><mn>1</mn><mn>3</mn></mfrac><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><mn>2</mn></mtd><mtd columnalign="center" style="text-align: center"><mi>−</mi><mn>1</mn></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mi>−</mi><mn>1</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>2</mn></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">
+H^{-1}
+=
+\frac{1}{3}
+\begin{bmatrix}
+2 &amp; -1\\
+-1 &amp; 2
+\end{bmatrix}
+</annotation></semantics></math></div></div>
+<p>取左上角，恰好得到：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo stretchy="true" form="postfix">)</mo></mrow><mn>11</mn></msub><mo>=</mo><mfrac><mn>2</mn><mn>3</mn></mfrac></mrow><annotation encoding="application/x-tex">
+(H^{-1})_{11}=\frac{2}{3}
+</annotation></semantics></math></div></div>
+<p>两个计算结果完全一致。</p>
+<p>现在比较一下两种方差。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mfrac><mrow><mn>2</mn><msup><mi>σ</mi><mn>2</mn></msup></mrow><mn>3</mn></mfrac><mo>&gt;</mo><mfrac><msup><mi>σ</mi><mn>2</mn></msup><mn>2</mn></mfrac></mrow><annotation encoding="application/x-tex">
+\frac{2\sigma^2}{3}
+&gt;
+\frac{\sigma^2}{2}
+</annotation></semantics></math></div></div>
+<p>如果令 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>σ</mi><mn>2</mn></msup><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\sigma^2=1</annotation></semantics></math>，那么：</p>
+<ul>
+<li>Landmark 完全已知时，pose 方差为 0.500。</li>
+<li>Landmark 也需要估计时，pose 方差约为 0.667。</li>
+</ul>
+<p>相对增加了：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mfrac><mrow><mn>2</mn><mi>/</mi><mn>3</mn><mo>−</mo><mn>1</mn><mi>/</mi><mn>2</mn></mrow><mrow><mn>1</mn><mi>/</mi><mn>2</mn></mrow></mfrac><mo>=</mo><mfrac><mn>1</mn><mn>3</mn></mfrac><mo>≈</mo><mn>33.3</mn><mi>%</mi></mrow><annotation encoding="application/x-tex">
+\frac{2/3-1/2}{1/2}
+=
+\frac{1}{3}
+\approx33.3\%
+</annotation></semantics></math></div></div>
+<p>这就是 landmark uncertainty 通过变量耦合传播到 pose uncertainty 的一个简单例子。</p>
+<h3 id="从信息的角度理解-schur-complement">6.4 从信息的角度理解 Schur Complement</h3>
+<p>让我们再看一次这个公式。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>=</mo><mi>B</mi><mo>−</mo><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup></mrow><annotation encoding="application/x-tex">
+S=B-EC^{-1}E^\top
+</annotation></semantics></math></div></div>
+<p>其中，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>B</mi><annotation encoding="application/x-tex">B</annotation></semantics></math> 描述 landmarks 完全已知时，观测能够为 poses 提供的约束。</p>
+<p>而：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup></mrow><annotation encoding="application/x-tex">
+EC^{-1}E^\top
+</annotation></semantics></math></div></div>
+<p>描述了由于 landmarks 本身也需要被估计，poses 所损失的有效信息。</p>
+<p>为了更加直观地理解这一点，我们可以想象一个简单的场景。</p>
+<p>假设相机观测到了一个空间点。</p>
+<p>如果这个空间点的位置完全已知，那么相机发生移动时，重投影误差通常会发生变化。</p>
+<p>但如果这个空间点的位置也允许变化，那么相机移动所产生的一部分重投影误差，可以通过移动空间点来抵消。</p>
+<p>因此，同样的一组观测，对相机位姿的实际约束就变弱了。</p>
+<p>这正是下面这个减法的几何意义。</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>=</mo><mi>B</mi><mo>−</mo><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup></mrow><annotation encoding="application/x-tex">
+\boxed{
+S=B-EC^{-1}E^\top
+}
+</annotation></semantics></math></div></div>
+<p>耦合项越显著，landmarks 的自由调整就越可能削弱观测对 poses 的约束。</p>
+<h2 id="s7">七、实际 SLAM 系统中的两个问题</h2>
+<p>以上推导非常有用，但真实系统中还有两个值得注意的细节。</p>
+<h3 id="如果观测噪声不是独立同方差的呢">7.1 如果观测噪声不是独立同方差的呢？</h3>
+<p>在实际 SLAM 系统中，不同观测可能具有不同的不确定性。</p>
+<p>例如：</p>
+<ul>
+<li>某些 feature 的定位精度较高。</li>
+<li>某些 feature 的定位精度较低。</li>
+<li>RGB、IMU 和 LiDAR 具有不同的噪声模型。</li>
+<li>不同观测之间还可能存在相关性。</li>
+</ul>
+<p>假设观测噪声服从：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝛜</mi><mo>∼</mo><mi>𝒩</mi><mrow><mo stretchy="true" form="prefix">(</mo><mn>𝟎</mn><mo>,</mo><mi>R</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">
+\boldsymbol{\epsilon}
+\sim\mathcal{N}(\mathbf{0},R)
+</annotation></semantics></math></div></div>
+<p>其中 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>R</mi><annotation encoding="application/x-tex">R</annotation></semantics></math> 是观测噪声的协方差矩阵。</p>
+<p>这时应该使用加权最小二乘（Weighted Least Squares）。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><munder><mo>min</mo><mi>𝐱</mi></munder><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>𝐫</mi><msup><mrow><mo stretchy="true" form="prefix">(</mo><mi>𝐱</mi><mo stretchy="true" form="postfix">)</mo></mrow><mi>⊤</mi></msup><msup><mi>R</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mi>𝐫</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>𝐱</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">
+\min_{\mathbf{x}}
+\frac{1}{2}
+\mathbf{r}(\mathbf{x})^\top
+R^{-1}
+\mathbf{r}(\mathbf{x})
+</annotation></semantics></math></div></div>
+<p>对应的正规方程为：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>J</mi><mi>⊤</mi></msup><msup><mi>R</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mi>J</mi><mi>Δ</mi><mi>𝐱</mi><mo>=</mo><mi>−</mi><msup><mi>J</mi><mi>⊤</mi></msup><msup><mi>R</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mi>𝐫</mi></mrow><annotation encoding="application/x-tex">
+J^\top R^{-1}J\Delta\mathbf{x}
+=
+-J^\top R^{-1}\mathbf{r}
+</annotation></semantics></math></div></div>
+<p>因此，Gauss–Newton Hessian 为：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mo>=</mo><msup><mi>J</mi><mi>⊤</mi></msup><msup><mi>R</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mi>J</mi></mrow><annotation encoding="application/x-tex">
+\boxed{
+H=J^\top R^{-1}J
+}
+</annotation></semantics></math></div></div>
+<p>按照前面的推导，可以得到：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>δ</mi><mi>𝐱</mi><mo>=</mo><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>J</mi><mi>⊤</mi></msup><msup><mi>R</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mi>𝛜</mi></mrow><annotation encoding="application/x-tex">
+\delta\mathbf{x}
+=
+H^{-1}J^\top R^{-1}\boldsymbol{\epsilon}
+</annotation></semantics></math></div></div>
+<p>利用协方差传播公式。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right"><msub><mi>Σ</mi><mrow><mi>δ</mi><mi>x</mi></mrow></msub></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>J</mi><mi>⊤</mi></msup><msup><mi>R</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mi>R</mi><msup><mi>R</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mi>J</mi><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>J</mi><mi>⊤</mi></msup><msup><mi>R</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mi>J</mi><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mi>H</mi><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mtd></mtr></mtable><annotation encoding="application/x-tex">
+\begin{aligned}
+\Sigma_{\delta x}
+&amp;=H^{-1}J^\top R^{-1}RR^{-1}JH^{-1}\\
+&amp;=H^{-1}J^\top R^{-1}JH^{-1}\\
+&amp;=H^{-1}HH^{-1}\\
+&amp;=H^{-1}
+\end{aligned}
+</annotation></semantics></math></div></div>
+<p>最终得到：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mi>x</mi></msub><mo>≈</mo><msup><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>J</mi><mi>⊤</mi></msup><msup><mi>R</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mi>J</mi><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\boxed{
+\Sigma_x
+\approx
+(J^\top R^{-1}J)^{-1}
+}
+</annotation></semantics></math></div></div>
+<p>也就是：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mi>x</mi></msub><mo>≈</mo><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\boxed{
+\Sigma_x\approx H^{-1}
+}
+</annotation></semantics></math></div></div>
+<p>这里不需要再额外乘以 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>σ</mi><mn>2</mn></msup><annotation encoding="application/x-tex">\sigma^2</annotation></semantics></math>，因为噪声协方差已经包含在 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>R</mi><annotation encoding="application/x-tex">R</annotation></semantics></math> 中。</p>
+<p>也可以从 whitening 的角度理解这个问题。</p>
+<p>定义白化后的残差和 Jacobian。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mover><mi>𝐫</mi><mo accent="true">̃</mo></mover><mo>=</mo><msup><mi>R</mi><mrow><mi>−</mi><mn>1</mn><mi>/</mi><mn>2</mn></mrow></msup><mi>𝐫</mi></mrow><annotation encoding="application/x-tex">
+\tilde{\mathbf{r}}=R^{-1/2}\mathbf{r}
+</annotation></semantics></math></div></div>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mover><mi>J</mi><mo accent="true">̃</mo></mover><mo>=</mo><msup><mi>R</mi><mrow><mi>−</mi><mn>1</mn><mi>/</mi><mn>2</mn></mrow></msup><mi>J</mi></mrow><annotation encoding="application/x-tex">
+\tilde{J}=R^{-1/2}J
+</annotation></semantics></math></div></div>
+<p>那么：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mover><mi>J</mi><mo accent="true">̃</mo></mover><mi>⊤</mi></msup><mover><mi>J</mi><mo accent="true">̃</mo></mover><mo>=</mo><msup><mi>J</mi><mi>⊤</mi></msup><msup><mi>R</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mi>J</mi></mrow><annotation encoding="application/x-tex">
+\tilde{J}^\top\tilde{J}
+=
+J^\top R^{-1}J
+</annotation></semantics></math></div></div>
+<p>因此：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mi>x</mi></msub><mo>≈</mo><msup><mrow><mo stretchy="true" form="prefix">(</mo><msup><mover><mi>J</mi><mo accent="true">̃</mo></mover><mi>⊤</mi></msup><mover><mi>J</mi><mo accent="true">̃</mo></mover><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\Sigma_x
+\approx
+(\tilde{J}^\top\tilde{J})^{-1}
+</annotation></semantics></math></div></div>
+<p>这也是为什么很多 SLAM 系统和优化库中，可以直接使用 Hessian 的逆来近似协方差。</p>
+<p>前提是观测噪声已经得到了正确的建模和白化。</p>
+<h3 id="hessian-一定可逆吗">7.2 Hessian 一定可逆吗？</h3>
+<p>不一定。</p>
+<p>在 SLAM 中，某些自由度可能完全无法从观测中确定。</p>
+<p>例如，如果所有 camera poses 和 landmarks 同时做相同的全局刚体变换，重投影误差可以完全保持不变。</p>
+<p>这就是 Gauge Freedom（规范自由度）。</p>
+<p>对于没有固定参考坐标系的 BA，Hessian 通常存在零特征值。</p>
+<p>例如，在一般的纯单目 BA 中，整个系统通常存在 7 个全局规范自由度。</p>
+<ul>
+<li>3 个平移自由度。</li>
+<li>3 个旋转自由度。</li>
+<li>1 个尺度自由度。</li>
+</ul>
+<p>这些自由度共同构成一个全局的 Sim(3) 变换。</p>
+<p>如果存在非零向量 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>𝐯</mi><annotation encoding="application/x-tex">\mathbf{v}</annotation></semantics></math>，使得：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>J</mi><mi>𝐯</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">
+J\mathbf{v}=0
+</annotation></semantics></math></div></div>
+<p>那么：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mi>𝐯</mi><mo>=</mo><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi><mi>𝐯</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">
+H\mathbf{v}
+=
+J^\top J\mathbf{v}
+=
+0
+</annotation></semantics></math></div></div>
+<p>因此，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>H</mi><annotation encoding="application/x-tex">H</annotation></semantics></math> 存在零特征值。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>λ</mi><mi>i</mi></msub><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">
+\lambda_i=0
+</annotation></semantics></math></div></div>
+<p>此时，普通意义下的逆矩阵：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><annotation encoding="application/x-tex">
+H^{-1}
+</annotation></semantics></math></div></div>
+<p>并不存在。</p>
+<p>回忆我们之前得到的公式：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mo>Var</mo><mi>i</mi></msub><mo>=</mo><mfrac><msup><mi>σ</mi><mn>2</mn></msup><msub><mi>λ</mi><mi>i</mi></msub></mfrac></mrow><annotation encoding="application/x-tex">
+\operatorname{Var}_i
+=
+\frac{\sigma^2}{\lambda_i}
+</annotation></semantics></math></div></div>
+<p>当一个方向的特征值趋近于零时：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>λ</mi><mi>i</mi></msub><mo>→</mo><msup><mn>0</mn><mo>+</mo></msup></mrow><annotation encoding="application/x-tex">
+\lambda_i\rightarrow0^+
+</annotation></semantics></math></div></div>
+<p>对应的方差就会趋向无穷大。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mo>Var</mo><mi>i</mi></msub><mo>→</mo><mi>+</mi><mi>∞</mi></mrow><annotation encoding="application/x-tex">
+\operatorname{Var}_i\rightarrow+\infty
+</annotation></semantics></math></div></div>
+<p>这意味着观测本身无法有效约束该方向。</p>
+<p>因此，在实际计算 covariance 时，需要正确处理 Gauge Freedom。</p>
+<p>常见的方法包括：</p>
+<ul>
+<li>固定参考相机的位姿。</li>
+<li>对单目系统额外固定尺度。</li>
+<li>引入具有明确统计意义的先验约束。</li>
+<li>在可观测子空间中计算协方差。</li>
+<li>在明确规范选择的前提下使用 Moore–Penrose 伪逆。</li>
+</ul>
+<p>这里还有一个非常容易犯的错误。</p>
+<p>在 Levenberg–Marquardt 优化中，我们经常会引入 damping term。</p>
+<p>例如：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>H</mi><mrow><mi mathvariant="normal">L</mi><mi mathvariant="normal">M</mi></mrow></msub><mo>=</mo><mi>H</mi><mo>+</mo><mi>λ</mi><mi>I</mi></mrow><annotation encoding="application/x-tex">
+H_{\mathrm{LM}}=H+\lambda I
+</annotation></semantics></math></div></div>
+<p>此时，即使原始 Hessian 不可逆，只要 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>λ</mi><mo>&gt;</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\lambda&gt;0</annotation></semantics></math>，新的矩阵也可能变得可逆。</p>
+<p>但是：</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mrow><mo stretchy="true" form="prefix">(</mo><mi>H</mi><mo>+</mo><mi>λ</mi><mi>I</mi><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup><annotation encoding="application/x-tex">
+(H+\lambda I)^{-1}
+</annotation></semantics></math></div></div>
+<p>不能无条件地解释为原始估计问题的协方差。</p>
+<p>因为数值优化中的 damping 改变了原始信息矩阵。</p>
+<p>除非这个附加项对应一个具有明确概率意义的先验，否则它引入的额外约束并不来自真实观测。</p>
+<h2 id="s8">八、总结：三个角度理解同一个公式</h2>
+<p>从头到尾，我们主要做了三件事情。</p>
+<h3 id="第一步通过-gaussnewton-进行局部线性化">第一步：通过 Gauss–Newton 进行局部线性化</h3>
+<p>我们从非线性最小二乘问题出发。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><munder><mo>min</mo><mi>𝐱</mi></munder><mfrac><mn>1</mn><mn>2</mn></mfrac><mo stretchy="false" form="postfix">∥</mo><mi>𝐫</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>𝐱</mi><mo stretchy="true" form="postfix">)</mo></mrow><msubsup><mo stretchy="false" form="postfix">∥</mo><mn>2</mn><mn>2</mn></msubsup></mrow><annotation encoding="application/x-tex">
+\min_{\mathbf{x}}
+\frac{1}{2}\|\mathbf{r}(\mathbf{x})\|_2^2
+</annotation></semantics></math></div></div>
+<p>得到正规方程。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi><mi>Δ</mi><mi>𝐱</mi><mo>=</mo><mi>−</mi><msup><mi>J</mi><mi>⊤</mi></msup><mi>𝐫</mi></mrow><annotation encoding="application/x-tex">
+J^\top J\Delta\mathbf{x}
+=
+-J^\top\mathbf{r}
+</annotation></semantics></math></div></div>
+<p>再利用观测噪声的协方差传播公式，得到：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mi>x</mi></msub><mo>≈</mo><msup><mi>σ</mi><mn>2</mn></msup><msup><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>J</mi><mi>⊤</mi></msup><mi>J</mi><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\boxed{
+\Sigma_x
+\approx
+\sigma^2(J^\top J)^{-1}
+}
+</annotation></semantics></math></div></div>
+<p>这解释了为什么 Hessian 的逆能够描述参数的不确定性。</p>
+<h3 id="第二步通过高斯消元得到-schur-complement">第二步：通过高斯消元得到 Schur Complement</h3>
+<p>将优化变量分成 poses 和 landmarks 两组。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><mi>B</mi></mtd><mtd columnalign="center" style="text-align: center"><mi>E</mi></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><msup><mi>E</mi><mi>⊤</mi></msup></mtd><mtd columnalign="center" style="text-align: center"><mi>C</mi></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">
+H=
+\begin{bmatrix}
+B &amp; E\\
+E^\top &amp; C
+\end{bmatrix}
+</annotation></semantics></math></div></div>
+<p>通过分块高斯消元消去 landmarks。</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>=</mo><mi>B</mi><mo>−</mo><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup></mrow><annotation encoding="application/x-tex">
+\boxed{
+S=B-EC^{-1}E^\top
+}
+</annotation></semantics></math></div></div>
+<p>这解释了 Schur Complement 是如何推导出来的。</p>
+<h3 id="第三步通过分块矩阵求逆得到边缘协方差">第三步：通过分块矩阵求逆得到边缘协方差</h3>
+<p>我们证明了：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>H</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>p</mi><mi>p</mi></mrow></msub><mo>=</mo><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\boxed{
+(H^{-1})_{pp}=S^{-1}
+}
+</annotation></semantics></math></div></div>
+<p>因此：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mi>p</mi></msub><mo>≈</mo><msup><mi>σ</mi><mn>2</mn></msup><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\boxed{
+\Sigma_p\approx\sigma^2S^{-1}
+}
+</annotation></semantics></math></div></div>
+<p>把结果合在一起，就得到了整篇文章最核心的公式。</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mi>p</mi></msub><mo>≈</mo><msup><mi>σ</mi><mn>2</mn></msup><msup><mrow><mo stretchy="true" form="prefix">(</mo><mi>B</mi><mo>−</mo><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\boxed{
+\Sigma_p
+\approx
+\sigma^2(B-EC^{-1}E^\top)^{-1}
+}
+</annotation></semantics></math></div></div>
+<p>这个公式可以从三个不同的角度理解。</p>
+<p><strong>从线性代数的角度看</strong></p>
+<p>Schur Complement 来自分块高斯消元。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>=</mo><mi>B</mi><mo>−</mo><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup></mrow><annotation encoding="application/x-tex">
+S=B-EC^{-1}E^\top
+</annotation></semantics></math></div></div>
+<p><strong>从优化的角度看</strong></p>
+<p>它是消去 landmarks 后，关于 camera poses 的 Reduced Hessian。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>H</mi><mrow><mi mathvariant="normal">r</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">d</mi><mi mathvariant="normal">u</mi><mi mathvariant="normal">c</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">d</mi></mrow></msub><mo>=</mo><mi>S</mi></mrow><annotation encoding="application/x-tex">
+H_{\mathrm{reduced}}=S
+</annotation></semantics></math></div></div>
+<p><strong>从概率统计的角度看</strong></p>
+<p>在局部线性高斯模型中，它对应于对 landmarks 进行 marginalization 后，camera poses 的边缘信息矩阵（不计噪声尺度）。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Ω</mi><mi>p</mi></msub><mo>=</mo><mfrac><mn>1</mn><msup><mi>σ</mi><mn>2</mn></msup></mfrac><mi>S</mi></mrow><annotation encoding="application/x-tex">
+\Omega_p=\frac{1}{\sigma^2}S
+</annotation></semantics></math></div></div>
+<p>对这个信息矩阵求逆，就得到了 pose 的边缘协方差。</p>
+<div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mi>p</mi></msub><mo>=</mo><msubsup><mi>Ω</mi><mi>p</mi><mrow><mi>−</mi><mn>1</mn></mrow></msubsup></mrow><annotation encoding="application/x-tex">
+\Sigma_p=\Omega_p^{-1}
+</annotation></semantics></math></div></div>
+<p>也就是：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mi>p</mi></msub><mo>=</mo><msup><mi>σ</mi><mn>2</mn></msup><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\boxed{
+\Sigma_p=\sigma^2S^{-1}
+}
+</annotation></semantics></math></div></div>
+<p>最后，我认为整篇文章最值得记住的是下面两个公式。</p>
+<p>当 landmarks 完全已知时：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mrow><mi>p</mi><mo>∣</mo><mo>ℓ</mo></mrow></msub><mo>=</mo><msup><mi>σ</mi><mn>2</mn></msup><msup><mi>B</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\boxed{
+\Sigma_{p\mid\ell}=\sigma^2B^{-1}
+}
+</annotation></semantics></math></div></div>
+<p>当 landmarks 也是待估计变量时：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Σ</mi><mi>p</mi></msub><mo>=</mo><msup><mi>σ</mi><mn>2</mn></msup><msup><mrow><mo stretchy="true" form="prefix">(</mo><mi>B</mi><mo>−</mo><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">
+\boxed{
+\Sigma_p=\sigma^2(B-EC^{-1}E^\top)^{-1}
+}
+</annotation></semantics></math></div></div>
+<p>两者之间相差的这一项：</p>
+<div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>E</mi><msup><mi>C</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mi>E</mi><mi>⊤</mi></msup></mrow><annotation encoding="application/x-tex">
+\boxed{
+EC^{-1}E^\top
+}
+</annotation></semantics></math></div></div>
+<p>恰好描述了由于 landmarks 也存在不确定性，camera poses 所损失的有效信息。</p>
+<p>这也解释了为什么 Schur Complement 会同时出现在 BA 的高效求解、变量边缘化和不确定性估计中。</p>
+<p>它们共享着同一套分块线性代数结构。</p>
+    </article>
+    <div class="links"><a href="#top">回到顶部</a><a href="../../blog/">全部文章</a></div>
+  </main>
+  <footer><div class="wrap">Jizong Peng</div></footer>
+</body>
+</html>
