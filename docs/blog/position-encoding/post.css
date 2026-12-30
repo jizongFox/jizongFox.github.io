@@ -1,0 +1,25 @@
+/* Reuse the site's essay typography and local math font. */
+@import url("../ba-uncertainty/post.css");
+
+.essay p { overflow-wrap: anywhere; }
+.essay h3 { scroll-margin-top: 16px; }
+.essay code { font: .9em/1.6 ui-monospace, monospace; }
+.essay :not(pre) > code { background: #f2f5f7; padding: 1px 4px; border-radius: 3px; }
+.essay table { border-collapse: collapse; width: 100%; font-size: 15.5px; line-height: 1.65; }
+.essay :is(td, th) { border-bottom: 1px solid var(--line); padding: 10px 10px 10px 0; vertical-align: top; }
+.essay th { text-align: left; }
+.essay th:first-child { width: 24%; }
+.essay th:nth-child(2) { width: 29%; }
+.essay .metrics th { width: auto; }
+.essay .metrics :not(:first-child):is(td, th) { text-align: right; font-variant-numeric: tabular-nums; }
+.essay .metrics { margin-bottom: 20px; }
+.essay .formula { max-width: none; }
+.essay math { font-variant-numeric: normal; }
+.contents { margin: 22px 0; font-size: 16px; }\n.contents ul { list-style: none; padding: 0; margin: 4px 0; }\n@media (max-width: 580px) {
+  .essay .papers thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .essay .papers tr { display: block; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .essay .papers td { display: block; padding: 1px 0; border: 0; }
+  .essay .papers td:first-child { font-weight: 650; }
+  .essay .metrics { font-size: 14px; }
+  .essay .metrics :is(td, th) { padding-right: 5px; }
+}
