@@ -28,6 +28,7 @@
       <div class="contents">
         <strong>目录</strong>
         <ul>
+          <li><a href="#summary">论文与位置编码对照表</a></li>
           <li><a href="#absolute">一、点积注意力与绝对位置编码</a></li>
           <li><a href="#rope">二、从一维 RoPE 到图像和视频</a></li>
           <li><a href="#rays">三、像素反投影与射线表示</a></li>
@@ -36,11 +37,157 @@
           <li><a href="#rayframes">六、射线局部坐标系与朝向</a></li>
           <li><a href="#depth">七、深度条件与跨帧对应</a></li>
           <li><a href="#implementation">八、三维重建模型的实现差异</a></li>
-          <li><a href="#summary">九、论文与位置编码对照表</a></li>
         </ul>
       </div>
-<p>视频 Transformer 中的 3D RoPE 通常编码时间、行和列。多视图重建中的相对相机编码则描述位姿或视锥。两者都能通过矩阵变换进入注意力内积，但它们对跨视图对应关系施加的约束不同。</p>
-<p>本文从点积注意力推导网格、相机、射线和深度编码，区分各方法所需的几何信息及其作用位置。<a href="#summary">论文与实现对照表</a>按任务列出具体配置。</p>
+<h2 id="summary">论文与位置编码对照表</h2>
+<h3 id="reconstruction">从 Transformer 到多视图重建</h3>
+<table class="papers">
+<thead>
+<tr class="header">
+<th scope="col">论文或模型</th>
+<th scope="col">位置编码</th>
+<th scope="col">实现细节</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="https://arxiv.org/abs/1706.03762">Transformer</a></td>
+<td><a href="#sinusoidal">正弦绝对位置</a></td>
+<td>第 3.5 节。固定正弦和余弦向量加到输入。</td>
+</tr>
+<tr class="even">
+<td><a href="https://arxiv.org/abs/2010.11929">ViT</a></td>
+<td><a href="#learned">可学习绝对位置</a></td>
+<td>式（1）。展平后的 patch 序列加位置表。</td>
+</tr>
+<tr class="odd">
+<td><a href="https://arxiv.org/abs/2104.09864">RoFormer</a></td>
+<td><a href="#rope1d">一维 RoPE</a></td>
+<td>序列位置旋转 Query 和 Key。</td>
+</tr>
+<tr class="even">
+<td><a href="https://arxiv.org/html/2403.13298v1#S3.SS2">RoPE-ViT</a></td>
+<td><a href="#rope2d">Axial / Mixed RoPE</a></td>
+<td>第 3.2 节。按行列分组，或学习二维频率向量。</td>
+</tr>
+<tr class="odd">
+<td><a href="https://arxiv.org/abs/2312.14132">DUSt3R</a></td>
+<td><a href="#rope2d">二维 RoPE</a></td>
+<td><a href="https://github.com/naver/dust3r/blob/4c24a6ebf04809f2cfe59915e51779c8984aaa40/README.md?plain=1#L315-L322">官方训练示例</a>采用 CroCo 系列的 <code>RoPE100</code>，输入图像对，预测点图。</td>
+</tr>
+<tr class="even">
+<td><a href="https://arxiv.org/abs/2406.09756">MASt3R</a></td>
+<td><a href="#rope2d">二维 RoPE</a></td>
+<td><a href="https://github.com/naver/mast3r/blob/f5209afc300cec36239a7ac992263f36847bbba0/README.md?plain=1#L439-L447">官方训练示例</a>也用 <code>RoPE100</code>，增加匹配描述子。</td>
+</tr>
+<tr class="odd">
+<td><a href="https://arxiv.org/html/2503.11651v1">VGGT</a></td>
+<td><a href="#global">二维 RoPE</a></td>
+<td><a href="https://github.com/facebookresearch/vggt/blob/a288dd0f14786c93483e45524328726ab7b1b4ce/vggt/models/aggregator.py#L220-L310">聚合器</a>的帧内层和全局层均使用 patch 网格，特殊 token 位置为零。</td>
+</tr>
+<tr class="even">
+<td><a href="https://arxiv.org/abs/2507.13347">π³</a></td>
+<td><a href="#rope2d">二维 RoPE</a></td>
+<td><a href="https://github.com/yyfz/Pi3/blob/a65e87ee9fb84ee4fd7a15ff8d8a26d16119da99/pi3/models/pi3.py#L145-L167">解码器</a>在单视图与多视图之间重排位置，保留图像内坐标。</td>
+</tr>
+<tr class="odd">
+<td><a href="https://github.com/yyfz/Pi3/blob/a65e87ee9fb84ee4fd7a15ff8d8a26d16119da99/README.md?plain=1#L65-L74">Pi3X</a></td>
+<td><a href="#pi3x">二维 RoPE、射线和相对位姿</a></td>
+<td>工程扩展。内参转为射线特征，已知位姿可通过额外的注意力分支注入。</td>
+</tr>
+<tr class="even">
+<td><a href="https://arxiv.org/html/2511.10647v1">Depth Anything 3</a></td>
+<td><a href="#learned">绝对位置</a>与<a href="#global">局部二维 RoPE</a></td>
+<td>Giant 版的<a href="https://github.com/ByteDance-Seed/Depth-Anything-3/blob/3d835ec1a5802d64a8b8b15f817a1ab54809bfe4/src/depth_anything_3/model/dinov2/vision_transformer.py#L265-L343">全局层</a>给普通 patch 相同的坐标。<a href="#raymap">深度与射线</a>是预测目标。</td>
+</tr>
+</tbody>
+</table>
+<h3 id="nvs">相机条件与新视图合成</h3>
+<table class="papers">
+<thead>
+<tr class="header">
+<th scope="col">论文</th>
+<th scope="col">位置编码</th>
+<th scope="col">实现细节</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="https://arxiv.org/html/2410.17242v1#S3.SS1">LVSM</a></td>
+<td><a href="#plucker">Plücker ray map</a></td>
+<td>式（1）。输入视图拼接颜色与射线，目标视图提供射线。</td>
+</tr>
+<tr class="even">
+<td><a href="https://arxiv.org/abs/2402.03908">EscherNet</a></td>
+<td><a href="#cape">4-DoF / 6-DoF CaPE</a></td>
+<td>式（7）至（12）。相机参数变换 Query 和 Key。</td>
+</tr>
+<tr class="odd">
+<td><a href="https://arxiv.org/html/2310.10375v2#S3">GTA</a></td>
+<td><a href="#gta">相对变换与 Value 聚合</a></td>
+<td>第 3 节。可组合相机位姿和 patch 旋转，同时变换 Value 和输出。</td>
+</tr>
+<tr class="even">
+<td><a href="https://arxiv.org/html/2507.10496v2#S3.SS4">Cameras as Relative Positional Encoding</a></td>
+<td><a href="#prope">PRoPE</a></td>
+<td>式（16）至（20）。视锥变换加网格旋转，<a href="#evidence">内参变化实验</a>使用针孔相机。</td>
+</tr>
+<tr class="odd">
+<td><a href="https://arxiv.org/html/2601.15275v1#S4">RayRoPE</a></td>
+<td><a href="#rayrope">查询相机中的射线段</a>与<a href="#expected">期望旋转</a></td>
+<td>第 4 节。使用逐层预测或已知深度，在查询视图中比较位置。</td>
+</tr>
+</tbody>
+</table>
+<h3 id="video">视频生成与 World Model</h3>
+<table class="papers">
+<thead>
+<tr class="header">
+<th scope="col">论文或模型</th>
+<th scope="col">位置编码</th>
+<th scope="col">实现细节</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="https://arxiv.org/abs/2503.20314">Wan2.1</a></td>
+<td><a href="#rope3d">时空三轴 RoPE</a></td>
+<td><a href="https://github.com/Wan-Video/Wan2.1/blob/9737cba9c1c3c4d04b33fcad41c111989865d315/wan/modules/model.py#L43-L74">视频自注意力</a>旋转 latent 的时间、行、列。<a href="https://github.com/Wan-Video/Wan2.1/blob/9737cba9c1c3c4d04b33fcad41c111989865d315/wan/modules/model.py#L535-L556">去噪步</a>另行编码。</td>
+</tr>
+<tr class="even">
+<td><a href="https://github.com/nvidia-cosmos/cosmos-predict2/blob/661da4774b0ca41d082a0ecbeb47550bcf07e03f/README.md?plain=1#L1-L20">Cosmos-Predict2</a></td>
+<td><a href="#rope3d">时空三轴 RoPE</a></td>
+<td>Video2World 的 <a href="https://github.com/nvidia-cosmos/cosmos-predict2/blob/661da4774b0ca41d082a0ecbeb47550bcf07e03f/cosmos_predict2/configs/base/config_video2world.py#L91-L117">2B</a> 与 <a href="https://github.com/nvidia-cosmos/cosmos-predict2/blob/661da4774b0ca41d082a0ecbeb47550bcf07e03f/cosmos_predict2/configs/base/config_video2world.py#L181-L207">14B</a> 配置均指定 <code>rope3d</code>，并关闭帧率调制。</td>
+</tr>
+<tr class="odd">
+<td><a href="https://arxiv.org/html/2506.09985v1#S3.SS1">V-JEPA 2 / 2-AC</a></td>
+<td><a href="#rope3d">时空与时间 RoPE</a></td>
+<td>第 2.1、3.1 节。<a href="https://github.com/facebookresearch/vjepa2/blob/204698b45b3712590f06245fbfba32d3be539812/src/models/utils/modules.py#L184-L235">动作条件预测器</a>对视觉 patch 使用三轴，对动作和状态只旋转时间通道。</td>
+</tr>
+<tr class="even">
+<td><a href="https://arxiv.org/html/2404.02101v1#S3.SS3">CameraCtrl</a></td>
+<td><a href="#plucker">Plücker ray map</a></td>
+<td>图 2。相机编码器产生多尺度条件，送入时间注意力模块。</td>
+</tr>
+<tr class="odd">
+<td><a href="https://arxiv.org/html/2512.07237v1#S3.SS2">UCPE</a></td>
+<td><a href="#ucpe">相对射线坐标系</a>与 <a href="#latup">Lat-Up</a></td>
+<td>第 3.2、3.3 节。并联分支融合射线与二维 RoPE，可增加重力参照。</td>
+</tr>
+<tr class="even">
+<td><a href="https://arxiv.org/html/2602.07854v1#S3.SS2">ViewRope</a></td>
+<td><a href="#viewrope">观察方向旋转</a></td>
+<td>式（5）至（8）。部分 Query、Key 通道按三维向量旋转，方向块不含平移。</td>
+</tr>
+<tr class="odd">
+<td><a href="https://arxiv.org/html/2602.22960v1#S4.SS1">UCM</a></td>
+<td><a href="#ucm">时间感知的 PE warping</a></td>
+<td>式（3）至（5）。用历史深度和相机轨迹，把条件 token 的位置映射到目标时空网格。</td>
+</tr>
+</tbody>
+</table>
+<p>相机固定时，墙上的同一个点在相邻两帧里落在同一个像素上。它的三维坐标没有变化，视频 Transformer 的 3D RoPE 却给这两次观测分配了不同的相位。</p>
+<p>这里的三个维度是时间、行和列。多视图重建还涉及另一种相对位置关系，即两台相机从哪里、沿什么方向观察这个点。这两种关系都可以写进注意力的内积。</p>
 <h2 id="absolute">一、点积注意力与绝对位置编码</h2>
 <p>以单个注意力头为例。查询 token <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>a</mi><annotation encoding="application/x-tex">a</annotation></semantics></math> 与候选 token <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>b</mi><annotation encoding="application/x-tex">b</annotation></semantics></math> 的特征均为列向量，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>q</mi><mi>a</mi></msub><mo>,</mo><msub><mi>k</mi><mi>b</mi></msub><mo>,</mo><msub><mi>v</mi><mi>b</mi></msub><mo>∈</mo><msup><mi>ℝ</mi><mi>d</mi></msup></mrow><annotation encoding="application/x-tex">q_a,k_b,v_b\in\mathbb R^d</annotation></semantics></math>。</p>
 <div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right"><msub><mi>s</mi><mrow><mi>a</mi><mi>b</mi></mrow></msub></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><mfrac><mrow><msubsup><mi>q</mi><mi>a</mi><mi>⊤</mi></msubsup><msub><mi>k</mi><mi>b</mi></msub></mrow><msqrt><mi>d</mi></msqrt></mfrac><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"><msub><mi>α</mi><mrow><mi>a</mi><mi>b</mi></mrow></msub></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><mfrac><mrow><mo>exp</mo><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>s</mi><mrow><mi>a</mi><mi>b</mi></mrow></msub><mo stretchy="true" form="postfix">)</mo></mrow></mrow><mrow><munder><mo>∑</mo><mi>c</mi></munder><mo>exp</mo><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>s</mi><mrow><mi>a</mi><mi>c</mi></mrow></msub><mo stretchy="true" form="postfix">)</mo></mrow></mrow></mfrac><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"><msub><mi>o</mi><mi>a</mi></msub></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><munder><mo>∑</mo><mi>b</mi></munder><msub><mi>α</mi><mrow><mi>a</mi><mi>b</mi></mrow></msub><msub><mi>v</mi><mi>b</mi></msub><mi>.</mi></mtd></mtr></mtable><annotation encoding="application/x-tex">
@@ -50,7 +197,7 @@ s_{ab}&amp;=\frac{q_a^\top k_b}{\sqrt d},\\
 o_a&amp;=\sum_b\alpha_{ab}v_b.
 \end{aligned}
 </annotation></semantics></math></div></div>
-<p>位置可以影响匹配权重 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>α</mi><mrow><mi>a</mi><mi>b</mi></mrow></msub><annotation encoding="application/x-tex">\alpha_{ab}</annotation></semantics></math>，也可以改变参与聚合的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>v</mi><mi>b</mi></msub><annotation encoding="application/x-tex">v_b</annotation></semantics></math>。下文固定输入特征以分离位置项的影响，推导内积时省略缩放和掩码。</p>
+<p>固定输入特征后，位置编码可以改变匹配权重 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>α</mi><mrow><mi>a</mi><mi>b</mi></mrow></msub><annotation encoding="application/x-tex">\alpha_{ab}</annotation></semantics></math>，也可以改变参与聚合的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>v</mi><mi>b</mi></msub><annotation encoding="application/x-tex">v_b</annotation></semantics></math>。CaPE 和 GTA 的差别就在后者。</p>
 <h3 id="learned">1.1 可学习的位置表</h3>
 <p>ViT 将宽度为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>W</mi><mi>p</mi></msub><annotation encoding="application/x-tex">W_p</annotation></semantics></math> 的 patch 网格展平。对位置 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi><mo>=</mo><mi>y</mi><msub><mi>W</mi><mi>p</mi></msub><mo>+</mo><mi>x</mi></mrow><annotation encoding="application/x-tex">m=yW_p+x</annotation></semantics></math>，从可学习的参数表 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>E</mi><annotation encoding="application/x-tex">E</annotation></semantics></math> 取出向量，与内容 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>h</mi><mi>m</mi></msub><annotation encoding="application/x-tex">h_m</annotation></semantics></math> 相加。</p>
 <div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>z</mi><mi>m</mi></msub><mo>=</mo><msub><mi>h</mi><mi>m</mi></msub><mo>+</mo><msub><mi>e</mi><mi>m</mi></msub><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>e</mi><mi>m</mi></msub><mo>=</mo><mi>E</mi><mrow><mo stretchy="true" form="prefix">[</mo><mi>m</mi><mo stretchy="true" form="postfix">]</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
@@ -156,8 +303,8 @@ A(p)=\mathcal R_\tau(\tau)\oplus
 =\mathcal R_\tau(\Delta\tau)\oplus
 \mathcal R_y(\Delta y)\oplus\mathcal R_x(\Delta x)}
 </annotation></semantics></math></div></div>
-<p><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>τ</mi><annotation encoding="application/x-tex">\tau</annotation></semantics></math> 表示视频 latent 的时间索引。固定相机下，同一静止点在相邻时间步的网格位移为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="true" form="prefix">(</mo><mn>1</mn><mo>,</mo><mn>0</mn><mo>,</mo><mn>0</mn><mo stretchy="true" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(1,0,0)</annotation></semantics></math>，世界坐标差却为零。只有将 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="true" form="prefix">(</mo><mi>X</mi><mo>,</mo><mi>Y</mi><mo>,</mo><mi>Z</mi><mo stretchy="true" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(X,Y,Z)</annotation></semantics></math> 输入三个旋转块时，相位差才对应三维空间位移。</p>
-<p>Wan2.1 的每个 128 维注意力头将 64 对通道按时间、高、宽分为 22、21、21 对。去噪步 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>t</mi><annotation encoding="application/x-tex">t</annotation></semantics></math> 通过独立的时间嵌入输入，与视频时间 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>τ</mi><annotation encoding="application/x-tex">\tau</annotation></semantics></math> 分开。</p>
+<p><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>τ</mi><annotation encoding="application/x-tex">\tau</annotation></semantics></math> 是视频 latent 的时间索引。相邻时间步中，同一网格位置的相位差只来自时间块。若将旋转块的输入改为世界坐标 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="true" form="prefix">(</mo><mi>X</mi><mo>,</mo><mi>Y</mi><mo>,</mo><mi>Z</mi><mo stretchy="true" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(X,Y,Z)</annotation></semantics></math>，同一静止点的三个相位差就都为零。</p>
+<p>Wan2.1 的128 维注意力头将 64 对通道按时间、高、宽分为 22、21、21 对。去噪步 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>t</mi><annotation encoding="application/x-tex">t</annotation></semantics></math> 通过独立的时间嵌入输入，与视频时间 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>τ</mi><annotation encoding="application/x-tex">\tau</annotation></semantics></math> 分开。</p>
 <p>V-JEPA 2-AC 的动作与机械臂状态只具有时间索引。忽略未旋转的剩余通道，两类变换分别为</p>
 <div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right"><msub><mi>A</mi><mrow><mi mathvariant="normal">i</mi><mi mathvariant="normal">m</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">g</mi><mi mathvariant="normal">e</mi></mrow></msub></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><msub><mi>ℛ</mi><mi>τ</mi></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>τ</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>⊕</mo><msub><mi>ℛ</mi><mi>y</mi></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>y</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>⊕</mo><msub><mi>ℛ</mi><mi>x</mi></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>x</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"><msub><mi>A</mi><mrow><mi mathvariant="normal">a</mi><mi mathvariant="normal">c</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">n</mi></mrow></msub></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><msub><mi>ℛ</mi><mi>τ</mi></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>τ</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>⊕</mo><msub><mi>I</mi><mi>y</mi></msub><mo>⊕</mo><msub><mi>I</mi><mi>x</mi></msub><mi>.</mi></mtd></mtr></mtable><annotation encoding="application/x-tex">
 \begin{aligned}
@@ -168,7 +315,7 @@ A_{\mathrm{action}}&amp;=\mathcal R_\tau(\tau)\oplus I_y\oplus I_x.
 <p>动作间的空间块为恒等映射。动作查询图像时，图像侧仍保留空间旋转。</p>
 <h2 id="rays">三、像素反投影与射线表示</h2>
 <h3 id="raymap">3.1 从像素反投影到射线</h3>
-<p>从现在开始，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>i</mi><annotation encoding="application/x-tex">i</annotation></semantics></math> 表示目标相机，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi><annotation encoding="application/x-tex">j</annotation></semantics></math> 表示源相机。目标图像中的 token <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>a</mi><annotation encoding="application/x-tex">a</annotation></semantics></math> 去查询源图像中的 token <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>b</mi><annotation encoding="application/x-tex">b</annotation></semantics></math>。我们统一采用 world-to-camera 外参，</p>
+<p>设目标相机 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>i</mi><annotation encoding="application/x-tex">i</annotation></semantics></math> 中的 token <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>a</mi><annotation encoding="application/x-tex">a</annotation></semantics></math> 查询源相机 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi><annotation encoding="application/x-tex">j</annotation></semantics></math> 中的 token <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>b</mi><annotation encoding="application/x-tex">b</annotation></semantics></math>。外参 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>T</mi><mi>i</mi></msub><annotation encoding="application/x-tex">T_i</annotation></semantics></math> 将世界坐标变换到相机坐标系，</p>
 <div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mi>i</mi></msub><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><msub><mi>R</mi><mi>i</mi></msub></mtd><mtd columnalign="center" style="text-align: center"><msub><mi>t</mi><mi>i</mi></msub></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><msup><mn>0</mn><mi>⊤</mi></msup></mtd><mtd columnalign="center" style="text-align: center"><mn>1</mn></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>X</mi><mi>i</mi></msub><mo>=</mo><msub><mi>R</mi><mi>i</mi></msub><msub><mi>X</mi><mi>w</mi></msub><mo>+</mo><msub><mi>t</mi><mi>i</mi></msub><mi>.</mi></mrow><annotation encoding="application/x-tex">
 T_i=\begin{bmatrix}R_i&amp;t_i\\0^\top&amp;1\end{bmatrix},
 \qquad X_i=R_iX_w+t_i.
@@ -188,7 +335,7 @@ r_i&amp;=R_i^\top K_i^{-1}\bar p_i.
 <p>未知深度时，每个像素对应一条由 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>C</mi><mi>i</mi></msub><mo>,</mo><msub><mi>r</mi><mi>i</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(C_i,r_i)</annotation></semantics></math> 描述的射线。<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>r</mi><mi>i</mi></msub><annotation encoding="application/x-tex">r_i</annotation></semantics></math> 未单位化，因此 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>Z</mi><mi>i</mi></msub><annotation encoding="application/x-tex">Z_i</annotation></semantics></math> 为光轴深度。若使用单位方向，则系数应换成欧氏距离 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Z</mi><mi>i</mi></msub><mo stretchy="false" form="postfix">∥</mo><msub><mi>r</mi><mi>i</mi></msub><mo stretchy="false" form="postfix">∥</mo></mrow><annotation encoding="application/x-tex">Z_i\|r_i\|</annotation></semantics></math>。</p>
 <p>Depth Anything 3 将深度和上述射线表示作为预测目标，可直接恢复点云。预测射线与将射线作为输入条件是两个独立的设计选择。</p>
 <h3 id="plucker">3.2 Plücker 直线坐标</h3>
-<p>沿一条直线移动起点，得到的仍然是同一条直线。假设单位方向为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>d</mi><annotation encoding="application/x-tex">d</annotation></semantics></math>，起点从 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>C</mi><annotation encoding="application/x-tex">C</annotation></semantics></math> 移到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mi>′</mi><mo>=</mo><mi>C</mi><mo>+</mo><mi>λ</mi><mi>d</mi></mrow><annotation encoding="application/x-tex">C&#39;=C+\lambda d</annotation></semantics></math>。考察叉积</p>
+<p>设 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>d</mi><annotation encoding="application/x-tex">d</annotation></semantics></math> 为单位方向。将起点 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>C</mi><annotation encoding="application/x-tex">C</annotation></semantics></math> 沿直线移到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>C</mi><mi>′</mi></msup><mo>=</mo><mi>C</mi><mo>+</mo><mi>λ</mi><mi>d</mi></mrow><annotation encoding="application/x-tex">C^\prime=C+\lambda d</annotation></semantics></math>，叉积保持不变。</p>
 <div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right"><mi>C</mi><mi>′</mi><mo>×</mo><mi>d</mi></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><mrow><mo stretchy="true" form="prefix">(</mo><mi>C</mi><mo>+</mo><mi>λ</mi><mi>d</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>×</mo><mi>d</mi></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><mi>C</mi><mo>×</mo><mi>d</mi><mo>+</mo><mi>λ</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>d</mi><mo>×</mo><mi>d</mi><mo stretchy="true" form="postfix">)</mo></mrow></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><mi>C</mi><mo>×</mo><mi>d</mi><mi>.</mi></mtd></mtr></mtable><annotation encoding="application/x-tex">
 \begin{aligned}
 C&#39;\times d
@@ -213,7 +360,7 @@ h=W\,{\mathrm{vec}}([I,L])+b_0.
 <p><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="true" form="prefix">[</mo><mi>I</mi><mo>,</mo><mi>L</mi><mo stretchy="true" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">[I,L]</annotation></semantics></math> 沿通道拼接 RGB 与 Plücker 坐标，边长为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>p</mi><annotation encoding="application/x-tex">p</annotation></semantics></math> 的 patch 对应 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>9</mn><msup><mi>p</mi><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">9p^2</annotation></semantics></math> 个标量。目标视图只提供射线。CameraCtrl 则通过相机编码器将多尺度射线特征注入时间注意力模块。</p>
 <h2 id="pose">四、相对位姿与特征聚合</h2>
 <h3 id="cape">4.1 CaPE 的两种构造</h3>
-<p>EscherNet 中的 Camera Positional Encoding（CaPE）有两种形式。先看围绕物体拍摄的情形。假设相机位置由方位角、高度角、绕视线的旋转角和到物体的距离 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>r</mi><annotation encoding="application/x-tex">r</annotation></semantics></math> 描述。</p>
+<p>EscherNet 对环绕物体拍摄的相机采用 4-DoF CaPE，以方位角、仰角、绕视线的旋转角和到物体的距离 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>r</mi><annotation encoding="application/x-tex">r</annotation></semantics></math> 表示相机位姿。</p>
 <p>前三个角各对应一个二维旋转块。第四个块将距离映射到对数尺度，令 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mo>&lt;</mo><msub><mi>r</mi><mo>min</mo></msub><mo>&lt;</mo><msub><mi>r</mi><mo>max</mo></msub></mrow><annotation encoding="application/x-tex">0&lt;r_{\min}&lt;r_{\max}</annotation></semantics></math>，</p>
 <div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>g</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>r</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>=</mo><mi>π</mi><mfrac><mrow><mo>log</mo><mi>r</mi><mo>−</mo><mo>log</mo><msub><mi>r</mi><mo>min</mo></msub></mrow><mrow><mo>log</mo><msub><mi>r</mi><mo>max</mo></msub><mo>−</mo><mo>log</mo><msub><mi>r</mi><mo>min</mo></msub></mrow></mfrac><mi>.</mi></mrow><annotation encoding="application/x-tex">
 g(r)=\pi\frac{\log r-\log r_{\min}}{\log r_{\max}-\log r_{\min}}.
@@ -248,14 +395,14 @@ q_a^\top T_iT_j^{-1}k_b
 &amp;=(T_i^\top q_a)^\top(T_j^{-1}k_b).
 \end{aligned}
 </annotation></semantics></math></div></div>
-<p>于是，采用本文的外参约定，6-DoF CaPE 的变换是</p>
+<p>对应的 6-DoF CaPE 为</p>
 <div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><msub><mover><mi>q</mi><mo accent="true">̃</mo></mover><mi>a</mi></msub><mo>=</mo><msubsup><mi>T</mi><mi>i</mi><mi>⊤</mi></msubsup><msub><mi>q</mi><mi>a</mi></msub><mo>,</mo><mspace width="2.0em"></mspace><msub><mover><mi>k</mi><mo accent="true">̃</mo></mover><mi>b</mi></msub><mo>=</mo><msubsup><mi>T</mi><mi>j</mi><mrow><mi>−</mi><mn>1</mn></mrow></msubsup><msub><mi>k</mi><mi>b</mi></msub></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
 \boxed{\tilde q_a=T_i^\top q_a,\qquad
 \tilde k_b=T_j^{-1}k_b}.
 </annotation></semantics></math></div></div>
 <p>如果代码保存的是 camera-to-world 矩阵 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>G</mi><mi>i</mi></msub><mo>=</mo><msubsup><mi>T</mi><mi>i</mi><mrow><mi>−</mi><mn>1</mn></mrow></msubsup></mrow><annotation encoding="application/x-tex">G_i=T_i^{-1}</annotation></semantics></math>，同一个公式就变成 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mover><mi>q</mi><mo accent="true">̃</mo></mover><mi>a</mi></msub><mo>=</mo><msubsup><mi>G</mi><mi>i</mi><mrow><mi>−</mi><mi>⊤</mi></mrow></msubsup><msub><mi>q</mi><mi>a</mi></msub></mrow><annotation encoding="application/x-tex">\tilde q_a=G_i^{-\top}q_a</annotation></semantics></math> 和 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mover><mi>k</mi><mo accent="true">̃</mo></mover><mi>b</mi></msub><mo>=</mo><msub><mi>G</mi><mi>j</mi></msub><msub><mi>k</mi><mi>b</mi></msub></mrow><annotation encoding="application/x-tex">\tilde k_b=G_jk_b</annotation></semantics></math>。这解释了为什么有的论文对 Query 写转置，有的却写逆转置。</p>
 <h3 id="gta">4.2 GTA 对 Value 的变换</h3>
-<p>先把四维块推广到整个 head。设 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>D</mi><mi>a</mi></msub><annotation encoding="application/x-tex">D_a</annotation></semantics></math> 是 token <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>a</mi><annotation encoding="application/x-tex">a</annotation></semantics></math> 的可逆矩阵。例如将 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>T</mi><mi>i</mi></msub><annotation encoding="application/x-tex">T_i</annotation></semantics></math> 沿对角重复 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mi>/</mi><mn>4</mn></mrow><annotation encoding="application/x-tex">d/4</annotation></semantics></math> 次，得到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mi>a</mi></msub><mo>=</mo><msub><mi>I</mi><mrow><mi>d</mi><mi>/</mi><mn>4</mn></mrow></msub><mo>⊗</mo><msub><mi>T</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">D_a=I_{d/4}\otimes T_i</annotation></semantics></math>。那么 CaPE 的输出为</p>
+<p>在 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>d</mi><annotation encoding="application/x-tex">d</annotation></semantics></math> 维注意力头中，将 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>T</mi><mi>i</mi></msub><annotation encoding="application/x-tex">T_i</annotation></semantics></math> 沿对角线重复 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mi>/</mi><mn>4</mn></mrow><annotation encoding="application/x-tex">d/4</annotation></semantics></math> 次，记为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mi>a</mi></msub><mo>=</mo><msub><mi>I</mi><mrow><mi>d</mi><mi>/</mi><mn>4</mn></mrow></msub><mo>⊗</mo><msub><mi>T</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">D_a=I_{d/4}\otimes T_i</annotation></semantics></math>。CaPE 的输出为</p>
 <div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right"><msub><mi>α</mi><mrow><mi>a</mi><mi>b</mi></mrow></msub></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><msub><mo>softmax</mo><mi>b</mi></msub><mrow><mo stretchy="true" form="prefix">(</mo><mfrac><mrow><msubsup><mi>q</mi><mi>a</mi><mi>⊤</mi></msubsup><msub><mi>D</mi><mi>a</mi></msub><msubsup><mi>D</mi><mi>b</mi><mrow><mi>−</mi><mn>1</mn></mrow></msubsup><msub><mi>k</mi><mi>b</mi></msub></mrow><msqrt><mi>d</mi></msqrt></mfrac><mo stretchy="true" form="postfix">)</mo></mrow><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"><msubsup><mi>o</mi><mi>a</mi><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">E</mi></mrow></msubsup></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><munder><mo>∑</mo><mi>b</mi></munder><msub><mi>α</mi><mrow><mi>a</mi><mi>b</mi></mrow></msub><msub><mi>v</mi><mi>b</mi></msub><mi>.</mi></mtd></mtr></mtable><annotation encoding="application/x-tex">
 \begin{aligned}
 \alpha_{ab}&amp;=\operatorname{softmax}_b\left(
@@ -263,7 +410,7 @@ q_a^\top T_iT_j^{-1}k_b
 o_a^{\mathrm{CaPE}}&amp;=\sum_b\alpha_{ab}v_b.
 \end{aligned}
 </annotation></semantics></math></div></div>
-<p>Geometric Transform Attention（GTA） 进一步对 Value 做变换。先计算 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mover><mi>v</mi><mo accent="true">̃</mo></mover><mi>b</mi></msub><mo>=</mo><msubsup><mi>D</mi><mi>b</mi><mrow><mi>−</mi><mn>1</mn></mrow></msubsup><msub><mi>v</mi><mi>b</mi></msub></mrow><annotation encoding="application/x-tex">\tilde v_b=D_b^{-1}v_b</annotation></semantics></math>，在共同的表示空间中求和，再对结果左乘 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>D</mi><mi>a</mi></msub><annotation encoding="application/x-tex">D_a</annotation></semantics></math>，</p>
+<p>Geometric Transform Attention（GTA）先将各视图的 Value 变换到共同坐标系，令 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mover><mi>v</mi><mo accent="true">̃</mo></mover><mi>b</mi></msub><mo>=</mo><msubsup><mi>D</mi><mi>b</mi><mrow><mi>−</mi><mn>1</mn></mrow></msubsup><msub><mi>v</mi><mi>b</mi></msub></mrow><annotation encoding="application/x-tex">\tilde v_b=D_b^{-1}v_b</annotation></semantics></math>。加权求和后，再用 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>D</mi><mi>a</mi></msub><annotation encoding="application/x-tex">D_a</annotation></semantics></math> 将结果变换到查询坐标系。</p>
 <div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right"><msubsup><mi>o</mi><mi>a</mi><mrow><mi mathvariant="normal">G</mi><mi mathvariant="normal">T</mi><mi mathvariant="normal">A</mi></mrow></msubsup></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><msub><mi>D</mi><mi>a</mi></msub><mrow><mo stretchy="true" form="prefix">(</mo><munder><mo>∑</mo><mi>b</mi></munder><msub><mi>α</mi><mrow><mi>a</mi><mi>b</mi></mrow></msub><msubsup><mi>D</mi><mi>b</mi><mrow><mi>−</mi><mn>1</mn></mrow></msubsup><msub><mi>v</mi><mi>b</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><munder><mo>∑</mo><mi>b</mi></munder><msub><mi>α</mi><mrow><mi>a</mi><mi>b</mi></mrow></msub><munder><munder><mrow><msub><mi>D</mi><mi>a</mi></msub><msubsup><mi>D</mi><mi>b</mi><mrow><mi>−</mi><mn>1</mn></mrow></msubsup></mrow><mo accent="true">⏟</mo></munder><mtext mathvariant="normal">相对变换</mtext></munder><msub><mi>v</mi><mi>b</mi></msub><mi>.</mi></mtd></mtr></mtable><annotation encoding="application/x-tex">
 \begin{aligned}
 o_a^{\mathrm{GTA}}
@@ -278,7 +425,7 @@ o_a^{\mathrm{CaPE}}&amp;=(0,0,2,1)^\top,\\
 o_a^{\mathrm{GTA}}&amp;=(-0.20,0,2,1)^\top.
 \end{aligned}
 </annotation></semantics></math></div></div>
-<p>该例说明权重固定时 GTA 仍可传递位姿信息。真实特征没有齐次点的语义约束。GTA 还可以将位姿块与二维 patch 旋转并联。</p>
+<p>即使只有一个 Key，GTA 的输出仍随相机平移而变化。这里用齐次点作例子，实际网络并不要求每四个通道表示一个三维点。</p>
 <h3 id="gauge">4.3 世界坐标系不变性</h3>
 <p>假设重新定义世界坐标 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>X</mi><msub><mi>′</mi><mi>w</mi></msub><mo>=</mo><mi>S</mi><msub><mi>X</mi><mi>w</mi></msub></mrow><annotation encoding="application/x-tex">X&#39;_w=SX_w</annotation></semantics></math>，这里使用齐次坐标，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>∈</mo><mi>S</mi><mi>E</mi><mrow><mo stretchy="true" form="prefix">(</mo><mn>3</mn><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">S\in SE(3)</annotation></semantics></math>。每台相机的外参相应变成 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi><msub><mi>′</mi><mi>i</mi></msub><mo>=</mo><msub><mi>T</mi><mi>i</mi></msub><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">T&#39;_i=T_iS^{-1}</annotation></semantics></math>。于是</p>
 <div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right"><mi>T</mi><msub><mi>′</mi><mi>i</mi></msub><msup><mrow><mo stretchy="true" form="prefix">(</mo><mi>T</mi><msub><mi>′</mi><mi>j</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><msub><mi>T</mi><mi>i</mi></msub><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msup><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>T</mi><mi>j</mi></msub><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><msub><mi>T</mi><mi>i</mi></msub><msup><mi>S</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mi>S</mi><msubsup><mi>T</mi><mi>j</mi><mrow><mi>−</mi><mn>1</mn></mrow></msubsup></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><msub><mi>T</mi><mi>i</mi></msub><msubsup><mi>T</mi><mi>j</mi><mrow><mi>−</mi><mn>1</mn></mrow></msubsup><mi>.</mi></mtd></mtr></mtable><annotation encoding="application/x-tex">
@@ -337,15 +484,15 @@ Z_i\bar p_i=K_i\big(R_{ij} Z_j K_j^{-1}\bar p_j+t_{ij}\big).
 <p>非退化情况下，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>F</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><msub><mover><mi>p</mi><mo accent="true">‾</mo></mover><mi>j</mi></msub></mrow><annotation encoding="application/x-tex">F_{ij}\bar p_j</annotation></semantics></math> 给出目标图像中的极线。PRoPE 提供计算极线所需的相机信息，但没有显式屏蔽线外的注意力权重。</p>
 <p>例如两台相机内参相同，焦距为 400 像素，目标相机向右平移 0.20 米且无旋转。由投影式得到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>u</mi><mi>i</mi></msub><mo>=</mo><msub><mi>u</mi><mi>j</mi></msub><mo>−</mo><mn>80</mn><mi>/</mi><msub><mi>Z</mi><mi>j</mi></msub></mrow><annotation encoding="application/x-tex">u_i=u_j-80/Z_j</annotation></semantics></math>。同一源像素 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>u</mi><mi>j</mi></msub><mo>=</mo><mn>320</mn></mrow><annotation encoding="application/x-tex">u_j=320</annotation></semantics></math> 在深度为 2 米和 4 米时分别投到第 280 和 300 列。</p>
 <h3 id="注意力头的分块">5.3 注意力头的分块</h3>
-<p>PRoPE 保留了 GTA 的 Value 和输出变换。按论文式（17）至（19），一半通道用来表示视锥，另一半通道用来表示 patch 的二维位置。沿用第二节对旋转角正负号的约定，可写成</p>
+<p>PRoPE 沿用 GTA 对 Value 和输出的变换。根据原论文式（17）至（19），视锥和二维网格各占一半通道。</p>
 <div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mi>a</mi></msub><mo>=</mo><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>I</mi><mrow><mi>d</mi><mi>/</mi><mn>8</mn></mrow></msub><mo>⊗</mo><msub><mover><mi>P</mi><mo accent="true">̃</mo></mover><mi>i</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow><mo>⊕</mo><msub><mi>ℛ</mi><mi>x</mi></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>−</mi><msub><mi>x</mi><mi>a</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow><mo>⊕</mo><msub><mi>ℛ</mi><mi>y</mi></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>−</mi><msub><mi>y</mi><mi>a</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
 D_a=\left(I_{d/8}\otimes\widetilde P_i\right)
 \oplus\mathcal R_x(-x_a)\oplus\mathcal R_y(-y_a).
 </annotation></semantics></math></div></div>
 <p>负号使 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mi>a</mi></msub><msubsup><mi>D</mi><mi>b</mi><mrow><mi>−</mi><mn>1</mn></mrow></msubsup></mrow><annotation encoding="application/x-tex">D_aD_b^{-1}</annotation></semantics></math> 产生 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>x</mi><mi>b</mi></msub><mo>−</mo><msub><mi>x</mi><mi>a</mi></msub></mrow><annotation encoding="application/x-tex">x_b-x_a</annotation></semantics></math> 和 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>y</mi><mi>b</mi></msub><mo>−</mo><msub><mi>y</mi><mi>a</mi></msub></mrow><annotation encoding="application/x-tex">y_b-y_a</annotation></semantics></math> 的相位方向。同一幅图像内，投影块相消，网格块仍能区分 patch。</p>
-<p><a href="https://github.com/liruilong940607/prope/blob/4c11297761225d25258e5ec21c61e9b19ab61e38/prope/torch.py#L256-L325">官方实现</a>还会把焦距除以图像宽高、将归一化后的主点平移到以图像中心为原点的坐标系。本文手算使用像素坐标。复现时如果已经对图像做过裁剪或缩放，需要先同步更新内参，再按接口要求进行归一化。</p>
+<p><a href="https://github.com/liruilong940607/prope/blob/4c11297761225d25258e5ec21c61e9b19ab61e38/prope/torch.py#L256-L325">官方实现</a>将水平、竖直焦距分别除以图像宽、高，并将归一化主点平移到以图像中心为原点的坐标系。裁剪或缩放图像后，归一化所用的内参也要随之更新。</p>
 <h3 id="evidence">5.4 内参变化对新视图合成的影响</h3>
-<p><a href="https://arxiv.org/html/2507.10496v2#S4">Cameras as Relative Positional Encoding</a> 的表 1 和表 2 比较了不同内参条件下的新视图合成质量。作者在同一套约 2500 万参数的 LVSM 实验框架里训练不同版本。在变化内参的设置中，RealEstate10K 使用逐图缩放，Objaverse 逐图采样视场角。下表摘录新视图合成的 PSNR，单位为 dB，越高越好。每一行在同一训练和测试设定下比较。</p>
+<p><a href="https://arxiv.org/html/2507.10496v2#S4">Cameras as Relative Positional Encoding</a>（表 1、2）在约 2500 万参数的 LVSM 上比较了不同相机编码的 PSNR（dB）。内参变化的两组实验分别对 RealEstate10K 的图像独立缩放、对 Objaverse 的每个视图独立采样视场角。</p>
 <table class="metrics">
 <thead>
 <tr class="header">
@@ -382,7 +529,7 @@ D_a=\left(I_{d/8}\otimes\widetilde P_i\right)
 </tr>
 </tbody>
 </table>
-<p>在固定内参的 Objaverse 上，GTA 与 PRoPE 的 PSNR 相同。RealEstate10K 逐图改变内参时，PRoPE 比 GTA 高 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mn>5.65</mn><annotation encoding="application/x-tex">5.65</annotation></semantics></math> dB。该差异对应特定的新视图合成实验，不能直接外推到视频一致性。</p>
+<p>在固定内参的 Objaverse 上，GTA 与 PRoPE 的 PSNR 相同。内参随视图变化时，PRoPE 在两个数据集上分别领先 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mn>5.65</mn><annotation encoding="application/x-tex">5.65</annotation></semantics></math> 和 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mn>4.98</mn><annotation encoding="application/x-tex">4.98</annotation></semantics></math> dB。此时，能从射线中获得内参信息的 Plücker 编码也优于只使用外参和网格坐标的 GTA。</p>
 <h2 id="rayframes">六、射线局部坐标系与朝向</h2>
 <h3 id="viewrope">6.1 ViewRope 的相对旋转</h3>
 <p>ViewRope 从相机系单位方向出发，</p>
@@ -411,7 +558,7 @@ y_a^r&amp;=z_a\times x_a^r.
 <div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>G</mi><mi>a</mi></msub><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><msub><mi>F</mi><mi>a</mi></msub></mtd><mtd columnalign="center" style="text-align: center"><msub><mi>C</mi><mi>i</mi></msub></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><msup><mn>0</mn><mi>⊤</mi></msup></mtd><mtd columnalign="center" style="text-align: center"><mn>1</mn></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
 G_a=\begin{bmatrix}F_a&amp;C_i\\0^\top&amp;1\end{bmatrix}.
 </annotation></semantics></math></div></div>
-<p>第四节中使用的是从世界到局部的变换，所以取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mi>a</mi></msub><mo>=</mo><msubsup><mi>G</mi><mi>a</mi><mrow><mi>−</mi><mn>1</mn></mrow></msubsup></mrow><annotation encoding="application/x-tex">D_a=G_a^{-1}</annotation></semantics></math>。对于两个 token，</p>
+<p>从世界系到射线系的变换为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mi>a</mi></msub><mo>=</mo><msubsup><mi>G</mi><mi>a</mi><mrow><mi>−</mi><mn>1</mn></mrow></msubsup></mrow><annotation encoding="application/x-tex">D_a=G_a^{-1}</annotation></semantics></math>，因此</p>
 <div class="equation"><div class="formula boxed"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><msub><mi>D</mi><mi>a</mi></msub><msubsup><mi>D</mi><mi>b</mi><mrow><mi>−</mi><mn>1</mn></mrow></msubsup><mo>=</mo><msubsup><mi>G</mi><mi>a</mi><mrow><mi>−</mi><mn>1</mn></mrow></msubsup><msub><mi>G</mi><mi>b</mi></msub><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><msubsup><mi>F</mi><mi>a</mi><mi>⊤</mi></msubsup><msub><mi>F</mi><mi>b</mi></msub></mtd><mtd columnalign="center" style="text-align: center"><msubsup><mi>F</mi><mi>a</mi><mi>⊤</mi></msubsup><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>C</mi><mi>j</mi></msub><mo>−</mo><msub><mi>C</mi><mi>i</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><msup><mn>0</mn><mi>⊤</mi></msup></mtd><mtd columnalign="center" style="text-align: center"><mn>1</mn></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
 \boxed{D_aD_b^{-1}
 =G_a^{-1}G_b
@@ -436,7 +583,7 @@ u_a^{\mathrm{up}}=\operatorname{normalize}
 <p>UCPE 保留原视频注意力，在并行分支中将一半通道分给射线变换，另一半分给二维 RoPE，采用 GTA 的聚合方式。Lat-Up 经线性投影后加到分支输入。</p>
 <h2 id="depth">七、深度条件与跨帧对应</h2>
 <h3 id="rayrope">7.1 RayRoPE 的射线段表示</h3>
-<p>RayRoPE 在注意力层中预测深度，也可使用已知深度。沿第三节的未归一化方向取点</p>
+<p>RayRoPE 用注意力层预测的深度或已知深度确定射线上的点。对未归一化方向 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>r</mi><mi>b</mi></msub><annotation encoding="application/x-tex">r_b</annotation></semantics></math>，有</p>
 <div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>X</mi><mi>b</mi></msub><mo>=</mo><msub><mi>C</mi><mi>j</mi></msub><mo>+</mo><msub><mover><mi>Z</mi><mo accent="true">̂</mo></mover><mi>b</mi></msub><msub><mi>r</mi><mi>b</mi></msub><mi>.</mi></mrow><annotation encoding="application/x-tex">
 X_b=C_j+\hat Z_b r_b.
 </annotation></semantics></math></div></div>
@@ -458,10 +605,10 @@ D_{a|i}D_{b|i}^{-1}
 =\bigoplus_{\ell,c} U\big(\omega_\ell
 (\xi_{a|i,c}-\xi_{b|i,c})\big).
 </annotation></semantics></math></div></div>
-<p>相对旋转同时参与打分和 Value 聚合。第五节的例子中，若查询位于第 280 列，两个深度假设对应的横向相位差分别为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mn>0</mn><annotation encoding="application/x-tex">0</annotation></semantics></math> 和 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>−</mi><mn>20</mn><mi>ω</mi></mrow><annotation encoding="application/x-tex">-20\omega</annotation></semantics></math>。</p>
-<p>实际使用经过 patch 三个角的射线。由于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>ξ</mi><mrow><mi>b</mi><mo stretchy="false" form="prefix">|</mo><mi>i</mi></mrow></msub><annotation encoding="application/x-tex">\xi_{b|i}</annotation></semantics></math> 依赖查询相机，改变查询视角时需要重新计算 Key 的投影。</p>
+<p>这个相对旋转同时影响匹配分数和 Value 聚合。以 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>u</mi><mi>j</mi></msub><mo>=</mo><mn>320</mn></mrow><annotation encoding="application/x-tex">u_j=320</annotation></semantics></math> 的双目投影为例，若查询位于第 280 列，深度为 2 米和 4 米时的横向相位差分别为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mn>0</mn><annotation encoding="application/x-tex">0</annotation></semantics></math> 和 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>−</mi><mn>20</mn><mi>ω</mi></mrow><annotation encoding="application/x-tex">-20\omega</annotation></semantics></math>。</p>
+<p>RayRoPE 用经过 patch 三个角的射线表示一个 patch 的朝向和范围。由于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>ξ</mi><mrow><mi>b</mi><mo stretchy="false" form="prefix">|</mo><mi>i</mi></mrow></msub><annotation encoding="application/x-tex">\xi_{b|i}</annotation></semantics></math> 依赖查询相机，改变查询视角时需要重新计算 Key 的投影。</p>
 <h3 id="expected">7.2 深度不确定性与期望旋转</h3>
-<p>对第五节的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>u</mi><mi>i</mi></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>Z</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>=</mo><mn>320</mn><mo>−</mo><mn>80</mn><mi>/</mi><mi>Z</mi></mrow><annotation encoding="application/x-tex">u_i(Z)=320-80/Z</annotation></semantics></math> 做<a href="../ba-uncertainty/">一阶不确定性传播</a>，</p>
+<p>对水平视差模型中的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>u</mi><mi>i</mi></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>Z</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>=</mo><mn>320</mn><mo>−</mo><mn>80</mn><mi>/</mi><mi>Z</mi></mrow><annotation encoding="application/x-tex">u_i(Z)=320-80/Z</annotation></semantics></math> 做<a href="../ba-uncertainty/">一阶不确定性传播</a>，</p>
 <div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mfrac><mrow><mi>∂</mi><msub><mi>u</mi><mi>i</mi></msub></mrow><mrow><mi>∂</mi><mi>Z</mi></mrow></mfrac><mo>=</mo><mfrac><mn>80</mn><msup><mi>Z</mi><mn>2</mn></msup></mfrac><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>σ</mi><mi>u</mi></msub><mo>≈</mo><mfrac><mn>80</mn><msup><mi>Z</mi><mn>2</mn></msup></mfrac><msub><mi>σ</mi><mi>Z</mi></msub><mi>.</mi></mrow><annotation encoding="application/x-tex">
 \frac{\partial u_i}{\partial Z}=\frac{80}{Z^2},\qquad
 \sigma_u\approx \frac{80}{Z^2}\sigma_Z.
@@ -484,12 +631,12 @@ D_{a|i}D_{b|i}^{-1}
 </annotation></semantics></math></div></div>
 <p><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">h=0</annotation></semantics></math> 时退化为普通 RoPE。<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ω</mi><mi>h</mi><mo>=</mo><mi>π</mi></mrow><annotation encoding="application/x-tex">\omega h=\pi</annotation></semantics></math> 时平均矩阵为零。期望旋转一般不再正交，不能用其矩阵逆替代反向旋转的期望。</p>
 <h3 id="ucm">7.3 UCM 的时间感知位置变换</h3>
-<p>UCM 使用时间感知的位置编码变换（time-aware PE warping）。从历史深度图读出 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>Z</mi><mi>j</mi></msub><annotation encoding="application/x-tex">Z_j</annotation></semantics></math>，按第三节反投影，再按第五节投到目标帧。令 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>π</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>X</mi><mo>,</mo><mi>Y</mi><mo>,</mo><mi>Z</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>=</mo><mrow><mo stretchy="true" form="prefix">(</mo><mi>X</mi><mi>/</mi><mi>Z</mi><mo>,</mo><mi>Y</mi><mi>/</mi><mi>Z</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">\pi(X,Y,Z)=(X/Z,Y/Z)</annotation></semantics></math>，历史像素的新位置为</p>
+<p>UCM 根据历史深度 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>Z</mi><mi>j</mi></msub><annotation encoding="application/x-tex">Z_j</annotation></semantics></math> 将像素反投影到三维空间，再投影到目标帧。令 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>π</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>X</mi><mo>,</mo><mi>Y</mi><mo>,</mo><mi>Z</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>=</mo><mrow><mo stretchy="true" form="prefix">(</mo><mi>X</mi><mi>/</mi><mi>Z</mi><mo>,</mo><mi>Y</mi><mi>/</mi><mi>Z</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">\pi(X,Y,Z)=(X/Z,Y/Z)</annotation></semantics></math>，历史像素的新位置为</p>
 <div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi><msub><mi>′</mi><mrow><mi>j</mi><mo>→</mo><mi>i</mi></mrow></msub><mo>=</mo><mi>π</mi><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>K</mi><mi>i</mi></msub><mo minsize="1.2" maxsize="1.2" stretchy="false" form="prefix">(</mo><msub><mi>R</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><msub><mi>Z</mi><mi>j</mi></msub><msubsup><mi>K</mi><mi>j</mi><mrow><mi>−</mi><mn>1</mn></mrow></msubsup><msub><mover><mi>p</mi><mo accent="true">‾</mo></mover><mi>j</mi></msub><mo>+</mo><msub><mi>t</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo minsize="1.2" maxsize="1.2" stretchy="false" form="postfix">)</mo><mo stretchy="true" form="postfix">)</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
 p&#39;_{j\to i}=\pi\left(K_i
 \big(R_{ij} Z_j K_j^{-1}\bar p_j+t_{ij}\big)\right).
 </annotation></semantics></math></div></div>
-<p>将投影坐标映射到目标 latent 网格，记作 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="true" form="prefix">(</mo><mi>x</mi><mi>′</mi><mo>,</mo><mi>y</mi><mi>′</mi><mo stretchy="true" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(x&#39;,y&#39;)</annotation></semantics></math>。用本文的轴顺序表示，这份历史特征作为目标帧条件时，使用的位置变为</p>
+<p>设 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="true" form="prefix">(</mo><mi>x</mi><mi>′</mi><mo>,</mo><mi>y</mi><mi>′</mi><mo stretchy="true" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(x&#39;,y&#39;)</annotation></semantics></math> 为重投影点在目标 latent 网格中的坐标。生成目标帧时，历史特征的位置编码随之变为</p>
 <div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>τ</mi><mi>j</mi></msub><mo>,</mo><msub><mi>y</mi><mi>j</mi></msub><mo>,</mo><msub><mi>x</mi><mi>j</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow><mo>→</mo><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>τ</mi><mi>i</mi></msub><mo>,</mo><mi>y</mi><mi>′</mi><mo>,</mo><mi>x</mi><mi>′</mi><mo stretchy="true" form="postfix">)</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
 (\tau_j,y_j,x_j)\longrightarrow(\tau_i,y&#39;,x&#39;).
 </annotation></semantics></math></div></div>
@@ -497,9 +644,9 @@ p&#39;_{j\to i}=\pi\left(K_i
 <p>历史帧内自注意力保留原位置，生成分支读取历史特征时采用变换后的位置和访问掩码。物体运动和遮挡可能使静态重投影失效。</p>
 <h2 id="implementation">八、三维重建模型的实现差异</h2>
 <h3 id="global">8.1 VGGT 与 DA3 的全局注意力</h3>
-<p>以两张 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>224</mn><mo>×</mo><mn>224</mn></mrow><annotation encoding="application/x-tex">224\times224</annotation></semantics></math> 图像为例，patch 边长取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mn>14</mn><annotation encoding="application/x-tex">14</annotation></semantics></math>，每张图像有 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mn>256</mn><annotation encoding="application/x-tex">256</annotation></semantics></math> 个普通 token。以下略去特殊 token 和 batch 维度。</p>
+<p>以两张 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>224</mn><mo>×</mo><mn>224</mn></mrow><annotation encoding="application/x-tex">224\times224</annotation></semantics></math> 图像为例，patch 边长取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mn>14</mn><annotation encoding="application/x-tex">14</annotation></semantics></math>，每张图像有 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mn>256</mn><annotation encoding="application/x-tex">256</annotation></semantics></math> 个普通 token。</p>
 <p>VGGT 的 <a href="https://github.com/facebookresearch/vggt/blob/a288dd0f14786c93483e45524328726ab7b1b4ce/vggt/models/aggregator.py#L220-L310">Aggregator</a> 先生成形状为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="true" form="prefix">[</mo><mn>2</mn><mo>,</mo><mn>256</mn><mo>,</mo><mn>2</mn><mo stretchy="true" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">[2,256,2]</annotation></semantics></math> 的位置数组。每张图像各自生成同一套行列坐标。帧内注意力分别处理两组 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mn>256</mn><annotation encoding="application/x-tex">256</annotation></semantics></math> 个 token，全局注意力把位置数组重排成 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="true" form="prefix">[</mo><mn>1</mn><mo>,</mo><mn>512</mn><mo>,</mo><mn>2</mn><mo stretchy="true" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">[1,512,2]</annotation></semantics></math>，并继续传给 Transformer block。</p>
-<p>再看 Depth Anything 3 的 <a href="https://github.com/ByteDance-Seed/Depth-Anything-3/blob/3d835ec1a5802d64a8b8b15f817a1ab54809bfe4/src/depth_anything_3/configs/da3-giant.yaml#L1-L22">Giant 配置</a>和 <a href="https://github.com/ByteDance-Seed/Depth-Anything-3/blob/3d835ec1a5802d64a8b8b15f817a1ab54809bfe4/src/depth_anything_3/model/dinov2/vision_transformer.py#L265-L343">Transformer</a>。输入先加插值后的可学习位置向量。从配置指定的 <code>rope_start=13</code> 起，局部层取得真实网格位置，全局层取得 <code>pos_nodiff</code>。所有普通 patch 在全局层使用同一对坐标 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>p</mi><mn>0</mn></msub><annotation encoding="application/x-tex">p_0</annotation></semantics></math>，于是任意两个普通 patch 都满足</p>
+<p>在 Depth Anything 3 的 <a href="https://github.com/ByteDance-Seed/Depth-Anything-3/blob/3d835ec1a5802d64a8b8b15f817a1ab54809bfe4/src/depth_anything_3/configs/da3-giant.yaml#L1-L22">Giant 配置</a>下，<a href="https://github.com/ByteDance-Seed/Depth-Anything-3/blob/3d835ec1a5802d64a8b8b15f817a1ab54809bfe4/src/depth_anything_3/model/dinov2/vision_transformer.py#L265-L343">Transformer</a>先在输入端加上插值后的可学习位置向量。从配置指定的 <code>rope_start=13</code> 起，局部层取得真实网格位置，全局层取得 <code>pos_nodiff</code>。所有普通 patch 在全局层使用同一对坐标 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>p</mi><mn>0</mn></msub><annotation encoding="application/x-tex">p_0</annotation></semantics></math>，于是任意两个普通 patch 都满足</p>
 <div class="equation"><div class="formula"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mrow><mo stretchy="true" form="prefix">(</mo><mi>A</mi><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>p</mi><mn>0</mn></msub><mo stretchy="true" form="postfix">)</mo></mrow><msub><mi>q</mi><mi>a</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow><mi>⊤</mi></msup><mrow><mo stretchy="true" form="prefix">(</mo><mi>A</mi><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>p</mi><mn>0</mn></msub><mo stretchy="true" form="postfix">)</mo></mrow><msub><mi>k</mi><mi>b</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow><mo>=</mo><msubsup><mi>q</mi><mi>a</mi><mi>⊤</mi></msubsup><msub><mi>k</mi><mi>b</mi></msub><mi>.</mi></mrow><annotation encoding="application/x-tex">
 (A(p_0)q_a)^\top(A(p_0)k_b)=q_a^\top k_b.
 </annotation></semantics></math></div></div>
@@ -508,154 +655,6 @@ p&#39;_{j\to i}=\pi\left(K_i
 <p>在 Pi3X 的<a href="https://github.com/yyfz/Pi3/blob/a65e87ee9fb84ee4fd7a15ff8d8a26d16119da99/pi3/models/pi3x.py#L299-L314">输入路径</a>中，给定内参时，可以计算 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>K</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mover><mi>p</mi><mo accent="true">‾</mo></mover></mrow><annotation encoding="application/x-tex">K^{-1}\bar p</annotation></semantics></math> 的前两个分量。因为第三个分量为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mn>1</mn><annotation encoding="application/x-tex">1</annotation></semantics></math>，前两维就能表示相机系下的归一化成像坐标。它们经过 <a href="https://github.com/yyfz/Pi3/blob/a65e87ee9fb84ee4fd7a15ff8d8a26d16119da99/pi3/models/pi3x.py#L365-L374">patch embedding</a> 加到图像特征上。</p>
 <p>在<a href="https://github.com/yyfz/Pi3/blob/a65e87ee9fb84ee4fd7a15ff8d8a26d16119da99/pi3/models/pi3x.py#L468-L505">位姿注入路径</a>中，调用 <a href="https://github.com/yyfz/Pi3/blob/a65e87ee9fb84ee4fd7a15ff8d8a26d16119da99/pi3/models/layers/block.py#L461-L469">PoseInjectBlock</a> 时没有传入 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>K</mi><annotation encoding="application/x-tex">K</annotation></semantics></math>，<a href="https://github.com/yyfz/Pi3/blob/a65e87ee9fb84ee4fd7a15ff8d8a26d16119da99/pi3/models/layers/attention.py#L373-L404">注意力模块</a> 的 <code>Ks</code> 因而是 <code>None</code>。对应的<a href="https://github.com/yyfz/Pi3/blob/a65e87ee9fb84ee4fd7a15ff8d8a26d16119da99/pi3/models/layers/prope.py#L258-L284">矩阵构造</a>直接取 <code>P = viewmats</code>。</p>
 <p>因而该分支编码相对外参与二维位置，内参通过射线特征进入网络。</p>
-<h2 id="summary">九、论文与位置编码对照表</h2>
-<p>第一列链接原论文或项目，第二列链接本文推导。第三列标注模块与输入条件。代码链接固定到所查版本，整理于 2026 年 12 月 30 日。</p>
-<h3 id="reconstruction">9.1 从 Transformer 到多视图重建</h3>
-<table class="papers">
-<thead>
-<tr class="header">
-<th scope="col">论文或模型</th>
-<th scope="col">位置编码与推导</th>
-<th scope="col">使用位置和输入条件</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td><a href="https://arxiv.org/abs/1706.03762">Transformer</a></td>
-<td><a href="#sinusoidal">正弦绝对位置</a></td>
-<td>第 3.5 节。固定正弦和余弦向量加到输入。</td>
-</tr>
-<tr class="even">
-<td><a href="https://arxiv.org/abs/2010.11929">ViT</a></td>
-<td><a href="#learned">可学习绝对位置</a></td>
-<td>式（1）。展平后的 patch 序列加位置表。</td>
-</tr>
-<tr class="odd">
-<td><a href="https://arxiv.org/abs/2104.09864">RoFormer</a></td>
-<td><a href="#rope1d">一维 RoPE</a></td>
-<td>序列位置旋转 Query 和 Key。</td>
-</tr>
-<tr class="even">
-<td><a href="https://arxiv.org/html/2403.13298v1#S3.SS2">RoPE-ViT</a></td>
-<td><a href="#rope2d">Axial / Mixed RoPE</a></td>
-<td>第 3.2 节。按行列分组，或学习二维频率向量。</td>
-</tr>
-<tr class="odd">
-<td><a href="https://arxiv.org/abs/2312.14132">DUSt3R</a></td>
-<td><a href="#rope2d">二维 RoPE</a></td>
-<td><a href="https://github.com/naver/dust3r/blob/4c24a6ebf04809f2cfe59915e51779c8984aaa40/README.md?plain=1#L315-L322">官方训练示例</a>采用 CroCo 系列的 <code>RoPE100</code>，输入图像对，预测点图。</td>
-</tr>
-<tr class="even">
-<td><a href="https://arxiv.org/abs/2406.09756">MASt3R</a></td>
-<td><a href="#rope2d">二维 RoPE</a></td>
-<td><a href="https://github.com/naver/mast3r/blob/f5209afc300cec36239a7ac992263f36847bbba0/README.md?plain=1#L439-L447">官方训练示例</a>也用 <code>RoPE100</code>，增加匹配描述子。</td>
-</tr>
-<tr class="odd">
-<td><a href="https://arxiv.org/html/2503.11651v1">VGGT</a></td>
-<td><a href="#global">二维 RoPE</a></td>
-<td><a href="https://github.com/facebookresearch/vggt/blob/a288dd0f14786c93483e45524328726ab7b1b4ce/vggt/models/aggregator.py#L220-L310">聚合器</a>的帧内层和全局层均使用 patch 网格，特殊 token 位置为零。</td>
-</tr>
-<tr class="even">
-<td><a href="https://arxiv.org/abs/2507.13347">π³</a></td>
-<td><a href="#rope2d">二维 RoPE</a></td>
-<td><a href="https://github.com/yyfz/Pi3/blob/a65e87ee9fb84ee4fd7a15ff8d8a26d16119da99/pi3/models/pi3.py#L145-L167">解码器</a>在单视图与多视图之间重排位置，保留图像内坐标。</td>
-</tr>
-<tr class="odd">
-<td><a href="https://github.com/yyfz/Pi3/blob/a65e87ee9fb84ee4fd7a15ff8d8a26d16119da99/README.md?plain=1#L65-L74">Pi3X</a></td>
-<td><a href="#pi3x">二维 RoPE、射线和相对位姿</a></td>
-<td>工程扩展。内参转为射线特征，已知位姿可通过额外的注意力分支注入。</td>
-</tr>
-<tr class="even">
-<td><a href="https://arxiv.org/html/2511.10647v1">Depth Anything 3</a></td>
-<td><a href="#learned">绝对位置</a>与<a href="#global">局部二维 RoPE</a></td>
-<td>Giant 版的<a href="https://github.com/ByteDance-Seed/Depth-Anything-3/blob/3d835ec1a5802d64a8b8b15f817a1ab54809bfe4/src/depth_anything_3/model/dinov2/vision_transformer.py#L265-L343">全局层</a>给普通 patch 相同的坐标。<a href="#raymap">深度与射线</a>是预测目标。</td>
-</tr>
-</tbody>
-</table>
-<h3 id="nvs">9.2 相机条件与新视图合成</h3>
-<table class="papers">
-<thead>
-<tr class="header">
-<th scope="col">论文</th>
-<th scope="col">位置编码与推导</th>
-<th scope="col">使用位置和输入条件</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td><a href="https://arxiv.org/html/2410.17242v1#S3.SS1">LVSM</a></td>
-<td><a href="#plucker">Plücker ray map</a></td>
-<td>式（1）。输入视图拼接颜色与射线，目标视图提供射线。</td>
-</tr>
-<tr class="even">
-<td><a href="https://arxiv.org/abs/2402.03908">EscherNet</a></td>
-<td><a href="#cape">4-DoF / 6-DoF CaPE</a></td>
-<td>式（7）至（12）。相机参数变换 Query 和 Key。</td>
-</tr>
-<tr class="odd">
-<td><a href="https://arxiv.org/html/2310.10375v2#S3">GTA</a></td>
-<td><a href="#gta">相对变换与 Value 聚合</a></td>
-<td>第 3 节。可组合相机位姿和 patch 旋转，同时变换 Value 和输出。</td>
-</tr>
-<tr class="even">
-<td><a href="https://arxiv.org/html/2507.10496v2#S3.SS4">Cameras as Relative Positional Encoding</a></td>
-<td><a href="#prope">PRoPE</a></td>
-<td>式（16）至（20）。视锥变换加网格旋转，针孔内外参已知。<a href="#evidence">实验对照</a>。</td>
-</tr>
-<tr class="odd">
-<td><a href="https://arxiv.org/html/2601.15275v1#S4">RayRoPE</a></td>
-<td><a href="#rayrope">查询相机中的射线段</a>与<a href="#expected">期望旋转</a></td>
-<td>第 4 节。使用逐层预测或已知深度，在查询视图中比较位置。</td>
-</tr>
-</tbody>
-</table>
-<h3 id="video">9.3 视频生成与 World Model</h3>
-<table class="papers">
-<thead>
-<tr class="header">
-<th scope="col">论文或模型</th>
-<th scope="col">位置编码与推导</th>
-<th scope="col">使用位置和输入条件</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td><a href="https://arxiv.org/abs/2503.20314">Wan2.1</a></td>
-<td><a href="#rope3d">时空三轴 RoPE</a></td>
-<td><a href="https://github.com/Wan-Video/Wan2.1/blob/9737cba9c1c3c4d04b33fcad41c111989865d315/wan/modules/model.py#L43-L74">视频自注意力</a>旋转 latent 的时间、行、列。<a href="https://github.com/Wan-Video/Wan2.1/blob/9737cba9c1c3c4d04b33fcad41c111989865d315/wan/modules/model.py#L535-L556">去噪步</a>另行编码。</td>
-</tr>
-<tr class="even">
-<td><a href="https://github.com/nvidia-cosmos/cosmos-predict2/blob/661da4774b0ca41d082a0ecbeb47550bcf07e03f/README.md?plain=1#L1-L20">Cosmos-Predict2</a></td>
-<td><a href="#rope3d">时空三轴 RoPE</a></td>
-<td>Video2World 的 <a href="https://github.com/nvidia-cosmos/cosmos-predict2/blob/661da4774b0ca41d082a0ecbeb47550bcf07e03f/cosmos_predict2/configs/base/config_video2world.py#L91-L117">2B</a> 与 <a href="https://github.com/nvidia-cosmos/cosmos-predict2/blob/661da4774b0ca41d082a0ecbeb47550bcf07e03f/cosmos_predict2/configs/base/config_video2world.py#L181-L207">14B</a> 配置均指定 <code>rope3d</code>，并关闭帧率调制。</td>
-</tr>
-<tr class="odd">
-<td><a href="https://arxiv.org/html/2506.09985v1#S3.SS1">V-JEPA 2 / 2-AC</a></td>
-<td><a href="#rope3d">时空与时间 RoPE</a></td>
-<td>第 2.1、3.1 节。<a href="https://github.com/facebookresearch/vjepa2/blob/204698b45b3712590f06245fbfba32d3be539812/src/models/utils/modules.py#L184-L235">动作条件预测器</a>对视觉 patch 使用三轴，对动作和状态只旋转时间通道。</td>
-</tr>
-<tr class="even">
-<td><a href="https://arxiv.org/html/2404.02101v1#S3.SS3">CameraCtrl</a></td>
-<td><a href="#plucker">Plücker ray map</a></td>
-<td>图 2。相机编码器产生多尺度条件，送入时间注意力模块。</td>
-</tr>
-<tr class="odd">
-<td><a href="https://arxiv.org/html/2512.07237v1#S3.SS2">UCPE</a></td>
-<td><a href="#ucpe">相对射线坐标系</a>与 <a href="#latup">Lat-Up</a></td>
-<td>第 3.2、3.3 节。并联分支融合射线与二维 RoPE，可增加重力参照。</td>
-</tr>
-<tr class="even">
-<td><a href="https://arxiv.org/html/2602.07854v1#S3.SS2">ViewRope</a></td>
-<td><a href="#viewrope">观察方向旋转</a></td>
-<td>式（5）至（8）。部分 Query、Key 通道按三维向量旋转，方向块不含平移。</td>
-</tr>
-<tr class="odd">
-<td><a href="https://arxiv.org/html/2602.22960v1#S4.SS1">UCM</a></td>
-<td><a href="#ucm">时间感知的 PE warping</a></td>
-<td>式（3）至（5）。用历史深度和相机轨迹，把条件 token 的位置映射到目标时空网格。</td>
-</tr>
-</tbody>
-</table>
     </article>
     <div class="links"><a href="#top">回到顶部</a><a href="../../blog/">全部文章</a></div>
   </main>
