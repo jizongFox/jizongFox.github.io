@@ -1,4 +1,3 @@
-// The year sections in index.html are the single source for both views.
 const areas = [
   ["vision", "3D Vision & Reconstruction"],
   ["gaussian-splatting", "Gaussian Splatting"],
@@ -11,55 +10,94 @@ const areas = [
   ["signal-processing", "Signal Processing"],
 ];
 
-function groupByArea() {
-  const jumpList = document.querySelector(".jump-list");
-  const years = document.querySelectorAll("main > section");
-  const papers = document.querySelectorAll("main .publications > li");
-  const links = document.createDocumentFragment();
-  const sections = document.createDocumentFragment();
+const filters = document.querySelector(".filters");
+const results = document.querySelector(".results");
+const clear = document.querySelector("#clear");
+const groups = [...document.querySelectorAll("main > section")].map(section => ({
+  section,
+  year: section.querySelector("h2").textContent.trim(),
+  papers: [...section.querySelectorAll(".publications > li")],
+}));
+const total = groups.reduce((sum, group) => sum + group.papers.length, 0);
 
-  for (const [id, label] of areas) {
-    const list = document.createElement("ul");
-    list.className = "publications";
+// Keep shared filter links on this page, including previous ?by=area#… links.
+const url = new URL(location.href);
+if (url.searchParams.get("by") === "area") {
+  url.searchParams.delete("by");
+  const oldArea = url.hash.slice(1);
+  if (areas.some(([id]) => id === oldArea)) {
+    url.searchParams.set("area", oldArea);
+    url.hash = "";
+  }
+}
 
-    for (const paper of papers) {
-      if (!paper.dataset.areas?.split(" ").includes(id)) continue;
+function makeChoices(container, key, options) {
+  const selected = new Set();
+  const initial = url.searchParams.getAll(key);
+  const buttons = new Map();
 
-      const copy = paper.cloneNode(true);
-      const year = document.createElement("time");
-      year.textContent = paper.closest("section").querySelector("h2").textContent;
-      copy.prepend(year);
-      list.append(copy);
-    }
-
-    if (!list.childElementCount) continue;
-
-    const link = document.createElement("a");
-    link.href = "#" + id;
-    link.textContent = label;
-    links.append(link);
-
-    const section = document.createElement("section");
-    section.id = id;
-    const heading = document.createElement("h2");
-    heading.id = "area-" + id;
-    heading.textContent = label;
-    section.setAttribute("aria-labelledby", heading.id);
-    section.append(heading, list);
-    sections.append(section);
+  for (const [value, label] of [["", "All"], ...options]) {
+    if (value && initial.includes(value)) selected.add(value);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.addEventListener("click", () => {
+      if (!value) selected.clear();
+      else if (selected.has(value)) selected.delete(value);
+      else selected.add(value);
+      render();
+    });
+    container.append(button);
+    buttons.set(value, button);
   }
 
-  jumpList.setAttribute("aria-label", "Jump to research area");
-  jumpList.replaceChildren(links);
-  years[0].before(sections);
-  years.forEach(section => section.remove());
-  document.body.classList.add("by-area");
+  function sync() {
+    url.searchParams.delete(key);
+    for (const [value, button] of buttons) {
+      const active = value ? selected.has(value) : selected.size === 0;
+      button.setAttribute("aria-pressed", String(active));
+      if (value && active) url.searchParams.append(key, value);
+    }
+  }
+  return { selected, sync };
 }
 
-const grouping = document.querySelector(".grouping");
-if (new URLSearchParams(location.search).get("by") === "area") {
-  groupByArea();
-  grouping.querySelector("[aria-current]").removeAttribute("aria-current");
-  grouping.querySelector('a[href="?by=area"]').setAttribute("aria-current", "page");
+const years = makeChoices(document.querySelector("#years"), "year",
+  groups.map(({ year }) => [year, year]));
+const topics = makeChoices(document.querySelector("#areas"), "area", areas);
+
+function render() {
+  let count = 0;
+  for (const { section, year, papers } of groups) {
+    const matchesYear = !years.selected.size || years.selected.has(year);
+    let visible = 0;
+    for (const paper of papers) {
+      const matchesArea = !topics.selected.size ||
+        paper.dataset.areas?.split(/\s+/).some(id => topics.selected.has(id));
+      paper.hidden = !matchesYear || !matchesArea;
+      if (!paper.hidden) visible++;
+    }
+    section.hidden = visible === 0;
+    count += visible;
+  }
+
+  const filtered = years.selected.size > 0 || topics.selected.size > 0;
+  results.querySelector('[role="status"]').textContent =
+    (filtered ? count + " of " : "") + total + " publications";
+  clear.hidden = !filtered;
+  document.querySelector("#no-results").hidden = count !== 0;
+  years.sync();
+  topics.sync();
+  if (url.href !== location.href) history.replaceState(null, "", url);
 }
-grouping.hidden = false;
+
+clear.addEventListener("click", () => {
+  years.selected.clear();
+  topics.selected.clear();
+  render();
+  filters.querySelector("button").focus({ preventScroll: true });
+});
+
+filters.hidden = false;
+results.hidden = false;
+render();

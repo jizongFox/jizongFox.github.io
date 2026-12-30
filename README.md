@@ -1,6 +1,6 @@
 # Jizong Peng
 
-[Homepage](https://jizongfox.github.io/) · [Publications by year](https://jizongfox.github.io/publications/) · [By research area](https://jizongfox.github.io/publications/?by=area) · [Blog](https://jizongfox.github.io/blog/)
+[Homepage](https://jizongfox.github.io/) · [Publications](https://jizongfox.github.io/publications/) · [Blog](https://jizongfox.github.io/blog/)
 
 GitHub Pages publishes [docs/](docs/) from `master`. The site uses plain HTML, CSS and JavaScript. There is no build step.
 
@@ -17,7 +17,9 @@ GitHub Pages publishes [docs/](docs/) from `master`. The site uses plain HTML, C
 
 ### Add a paper
 
-Copy a publication `<li>` into its year section. Set `data-areas` to one or more space-separated keys from [areas.js](docs/publications/areas.js), for example `data-areas="vision gaussian-splatting"`. The area view reuses that entry and takes its date from the year heading. For a new year, add a matching link to the year navigation.
+Copy a publication `<li>` into its year section. Set `data-areas` to one or more space-separated keys from [areas.js](docs/publications/areas.js), for example `data-areas="vision gaussian-splatting"`. Add each paper only once. For a new year, copy a year section and update its heading, IDs and `aria-labelledby`; the year filter is generated from the headings.
+
+The filters match any selected year and any selected research area. An unfiltered row includes all its options.
 
 ### Add a blog post
 
