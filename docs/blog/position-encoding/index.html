@@ -25,7 +25,155 @@
     <article>
       <h1>3D Foundation Model 和 World Model 中的位置编码</h1>
       <div class="meta">Jizong Peng · <time datetime="2026-12-30">2026 年 12 月 30 日</time></div>
-      <div class="contents">
+      <a href="#tutorial">跳至正文推导</a>
+<h2 id="summary">论文与位置编码对照表</h2>
+<h3 id="reconstruction">从 Transformer 到多视图重建</h3>
+<table class="papers">
+<thead>
+<tr class="header">
+<th scope="col">论文或模型</th>
+<th scope="col">位置编码</th>
+<th scope="col">实现细节</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="https://arxiv.org/abs/1706.03762">Transformer</a></td>
+<td><a href="#sinusoidal">正弦绝对位置</a></td>
+<td>第 3.5 节。固定正弦和余弦向量加到输入。</td>
+</tr>
+<tr class="even">
+<td><a href="https://arxiv.org/abs/2010.11929">ViT</a></td>
+<td><a href="#learned">可学习绝对位置</a></td>
+<td>式（1）。展平后的 patch 序列加位置表。</td>
+</tr>
+<tr class="odd">
+<td><a href="https://arxiv.org/abs/2104.09864">RoFormer</a></td>
+<td><a href="#rope1d">一维 RoPE</a></td>
+<td>序列位置旋转 Query 和 Key。</td>
+</tr>
+<tr class="even">
+<td><a href="https://arxiv.org/html/2403.13298v1#S3.SS2">RoPE-ViT</a></td>
+<td><a href="#rope2d">Axial / Mixed RoPE</a></td>
+<td>第 3.2 节。按行列分组，或学习二维频率向量。</td>
+</tr>
+<tr class="odd">
+<td><a href="https://arxiv.org/abs/2312.14132">DUSt3R</a></td>
+<td><a href="#rope2d">二维 RoPE</a></td>
+<td><a href="https://github.com/naver/dust3r/blob/4c24a6ebf04809f2cfe59915e51779c8984aaa40/README.md?plain=1#L315-L322">官方训练示例</a>采用 CroCo 系列的 <code>RoPE100</code>，输入图像对，预测点图。</td>
+</tr>
+<tr class="even">
+<td><a href="https://arxiv.org/abs/2406.09756">MASt3R</a></td>
+<td><a href="#rope2d">二维 RoPE</a></td>
+<td><a href="https://github.com/naver/mast3r/blob/f5209afc300cec36239a7ac992263f36847bbba0/README.md?plain=1#L439-L447">官方训练示例</a>也用 <code>RoPE100</code>，增加匹配描述子。</td>
+</tr>
+<tr class="odd">
+<td><a href="https://arxiv.org/html/2503.11651v1">VGGT</a></td>
+<td><a href="#global">二维 RoPE</a></td>
+<td><a href="https://github.com/facebookresearch/vggt/blob/a288dd0f14786c93483e45524328726ab7b1b4ce/vggt/models/aggregator.py#L220-L310">聚合器</a>的帧内层和全局层均使用 patch 网格，特殊 token 位置为零。</td>
+</tr>
+<tr class="even">
+<td><a href="https://arxiv.org/abs/2507.13347">π³</a></td>
+<td><a href="#rope2d">二维 RoPE</a></td>
+<td><a href="https://github.com/yyfz/Pi3/blob/a65e87ee9fb84ee4fd7a15ff8d8a26d16119da99/pi3/models/pi3.py#L145-L167">解码器</a>在单视图与多视图之间重排位置，保留图像内坐标。</td>
+</tr>
+<tr class="odd">
+<td><a href="https://github.com/yyfz/Pi3/blob/a65e87ee9fb84ee4fd7a15ff8d8a26d16119da99/README.md?plain=1#L65-L74">Pi3X</a></td>
+<td><a href="#pi3x">二维 RoPE、射线和相对位姿</a></td>
+<td>工程扩展。内参转为射线特征，已知位姿可通过额外的注意力分支注入。</td>
+</tr>
+<tr class="even">
+<td><a href="https://arxiv.org/html/2511.10647v1">Depth Anything 3</a></td>
+<td><a href="#learned">绝对位置</a>与<a href="#global">局部二维 RoPE</a></td>
+<td>Giant 版的<a href="https://github.com/ByteDance-Seed/Depth-Anything-3/blob/3d835ec1a5802d64a8b8b15f817a1ab54809bfe4/src/depth_anything_3/model/dinov2/vision_transformer.py#L265-L343">全局层</a>给普通 patch 相同的坐标。<a href="#raymap">深度与射线</a>是预测目标。</td>
+</tr>
+</tbody>
+</table>
+<h3 id="nvs">相机条件与新视图合成</h3>
+<table class="papers">
+<thead>
+<tr class="header">
+<th scope="col">论文</th>
+<th scope="col">位置编码</th>
+<th scope="col">实现细节</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="https://arxiv.org/html/2410.17242v1#S3.SS1">LVSM</a></td>
+<td><a href="#plucker">Plücker ray map</a></td>
+<td>式（1）。输入视图拼接颜色与射线，目标视图提供射线。</td>
+</tr>
+<tr class="even">
+<td><a href="https://arxiv.org/abs/2402.03908">EscherNet</a></td>
+<td><a href="#cape">4-DoF / 6-DoF CaPE</a></td>
+<td>式（7）至（12）。相机参数变换 Query 和 Key。</td>
+</tr>
+<tr class="odd">
+<td><a href="https://arxiv.org/html/2310.10375v2#S3">GTA</a></td>
+<td><a href="#gta">相对变换与 Value 聚合</a></td>
+<td>第 3 节。可组合相机位姿和 patch 旋转，同时变换 Value 和输出。</td>
+</tr>
+<tr class="even">
+<td><a href="https://arxiv.org/html/2507.10496v2#S3.SS4">Cameras as Relative Positional Encoding</a></td>
+<td><a href="#prope">PRoPE</a></td>
+<td>式（16）至（20）。视锥变换加网格旋转，<a href="#evidence">内参变化实验</a>使用针孔相机。</td>
+</tr>
+<tr class="odd">
+<td><a href="https://arxiv.org/html/2601.15275v1#S4">RayRoPE</a></td>
+<td><a href="#rayrope">查询相机中的射线段</a>与<a href="#expected">期望旋转</a></td>
+<td>第 4 节。使用逐层预测或已知深度，在查询视图中比较位置。</td>
+</tr>
+</tbody>
+</table>
+<h3 id="video">视频生成与 World Model</h3>
+<table class="papers">
+<thead>
+<tr class="header">
+<th scope="col">论文或模型</th>
+<th scope="col">位置编码</th>
+<th scope="col">实现细节</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="https://arxiv.org/abs/2503.20314">Wan2.1</a></td>
+<td><a href="#rope3d">时空三轴 RoPE</a></td>
+<td><a href="https://github.com/Wan-Video/Wan2.1/blob/9737cba9c1c3c4d04b33fcad41c111989865d315/wan/modules/model.py#L43-L74">视频自注意力</a>旋转 latent 的时间、行、列。<a href="https://github.com/Wan-Video/Wan2.1/blob/9737cba9c1c3c4d04b33fcad41c111989865d315/wan/modules/model.py#L535-L556">去噪步</a>另行编码。</td>
+</tr>
+<tr class="even">
+<td><a href="https://github.com/nvidia-cosmos/cosmos-predict2/blob/661da4774b0ca41d082a0ecbeb47550bcf07e03f/README.md?plain=1#L1-L20">Cosmos-Predict2</a></td>
+<td><a href="#rope3d">时空三轴 RoPE</a></td>
+<td>Video2World 的 <a href="https://github.com/nvidia-cosmos/cosmos-predict2/blob/661da4774b0ca41d082a0ecbeb47550bcf07e03f/cosmos_predict2/configs/base/config_video2world.py#L91-L117">2B</a> 与 <a href="https://github.com/nvidia-cosmos/cosmos-predict2/blob/661da4774b0ca41d082a0ecbeb47550bcf07e03f/cosmos_predict2/configs/base/config_video2world.py#L181-L207">14B</a> 配置均指定 <code>rope3d</code>，并关闭帧率调制。</td>
+</tr>
+<tr class="odd">
+<td><a href="https://arxiv.org/html/2506.09985v1#S3.SS1">V-JEPA 2 / 2-AC</a></td>
+<td><a href="#rope3d">时空与时间 RoPE</a></td>
+<td>第 2.1、3.1 节。<a href="https://github.com/facebookresearch/vjepa2/blob/204698b45b3712590f06245fbfba32d3be539812/src/models/utils/modules.py#L184-L235">动作条件预测器</a>对视觉 patch 使用三轴，对动作和状态只旋转时间通道。</td>
+</tr>
+<tr class="even">
+<td><a href="https://arxiv.org/html/2404.02101v1#S3.SS3">CameraCtrl</a></td>
+<td><a href="#plucker">Plücker ray map</a></td>
+<td>图 2。相机编码器产生多尺度条件，送入时间注意力模块。</td>
+</tr>
+<tr class="odd">
+<td><a href="https://arxiv.org/html/2512.07237v1#S3.SS2">UCPE</a></td>
+<td><a href="#ucpe">相对射线坐标系</a>与 <a href="#latup">Lat-Up</a></td>
+<td>第 3.2、3.3 节。并联分支融合射线与二维 RoPE，可增加重力参照。</td>
+</tr>
+<tr class="even">
+<td><a href="https://arxiv.org/html/2602.07854v1#S3.SS2">ViewRope</a></td>
+<td><a href="#viewrope">观察方向旋转</a></td>
+<td>式（5）至（8）。部分 Query、Key 通道按三维向量旋转，方向块不含平移。</td>
+</tr>
+<tr class="odd">
+<td><a href="https://arxiv.org/html/2602.22960v1#S4.SS1">UCM</a></td>
+<td><a href="#ucm">时间感知的 PE warping</a></td>
+<td>式（3）至（5）。用历史深度和相机轨迹，把条件 token 的位置映射到目标时空网格。</td>
+</tr>
+</tbody>
+</table>
+      <div class="contents" id="tutorial">
         <strong>目录</strong>
         <ul>
           <li><a href="#absolute">一、点积注意力与绝对位置编码</a></li>
@@ -36,7 +184,6 @@
           <li><a href="#rayframes">六、射线局部坐标系与朝向</a></li>
           <li><a href="#depth">七、深度条件与跨帧对应</a></li>
           <li><a href="#implementation">八、三维重建模型的实现差异</a></li>
-          <li><a href="#summary">九、论文与位置编码对照表</a></li>
         </ul>
       </div>
 <p>相机固定时，墙上的同一个点在相邻两帧里落在同一个像素上。它的三维坐标没有变化，视频 Transformer 的 3D RoPE 却给这两次观测分配了不同的相位。</p>
@@ -508,153 +655,6 @@ p&#39;_{j\to i}=\pi\left(K_i
 <p>在 Pi3X 的<a href="https://github.com/yyfz/Pi3/blob/a65e87ee9fb84ee4fd7a15ff8d8a26d16119da99/pi3/models/pi3x.py#L299-L314">输入路径</a>中，给定内参时，可以计算 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>K</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mover><mi>p</mi><mo accent="true">‾</mo></mover></mrow><annotation encoding="application/x-tex">K^{-1}\bar p</annotation></semantics></math> 的前两个分量。因为第三个分量为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mn>1</mn><annotation encoding="application/x-tex">1</annotation></semantics></math>，前两维就能表示相机系下的归一化成像坐标。它们经过 <a href="https://github.com/yyfz/Pi3/blob/a65e87ee9fb84ee4fd7a15ff8d8a26d16119da99/pi3/models/pi3x.py#L365-L374">patch embedding</a> 加到图像特征上。</p>
 <p>在<a href="https://github.com/yyfz/Pi3/blob/a65e87ee9fb84ee4fd7a15ff8d8a26d16119da99/pi3/models/pi3x.py#L468-L505">位姿注入路径</a>中，调用 <a href="https://github.com/yyfz/Pi3/blob/a65e87ee9fb84ee4fd7a15ff8d8a26d16119da99/pi3/models/layers/block.py#L461-L469">PoseInjectBlock</a> 时没有传入 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>K</mi><annotation encoding="application/x-tex">K</annotation></semantics></math>，<a href="https://github.com/yyfz/Pi3/blob/a65e87ee9fb84ee4fd7a15ff8d8a26d16119da99/pi3/models/layers/attention.py#L373-L404">注意力模块</a> 的 <code>Ks</code> 因而是 <code>None</code>。对应的<a href="https://github.com/yyfz/Pi3/blob/a65e87ee9fb84ee4fd7a15ff8d8a26d16119da99/pi3/models/layers/prope.py#L258-L284">矩阵构造</a>直接取 <code>P = viewmats</code>。</p>
 <p>因而该分支编码相对外参与二维位置，内参通过射线特征进入网络。</p>
-<h2 id="summary">九、论文与位置编码对照表</h2>
-<h3 id="reconstruction">9.1 从 Transformer 到多视图重建</h3>
-<table class="papers">
-<thead>
-<tr class="header">
-<th scope="col">论文或模型</th>
-<th scope="col">位置编码</th>
-<th scope="col">实现细节</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td><a href="https://arxiv.org/abs/1706.03762">Transformer</a></td>
-<td><a href="#sinusoidal">正弦绝对位置</a></td>
-<td>第 3.5 节。固定正弦和余弦向量加到输入。</td>
-</tr>
-<tr class="even">
-<td><a href="https://arxiv.org/abs/2010.11929">ViT</a></td>
-<td><a href="#learned">可学习绝对位置</a></td>
-<td>式（1）。展平后的 patch 序列加位置表。</td>
-</tr>
-<tr class="odd">
-<td><a href="https://arxiv.org/abs/2104.09864">RoFormer</a></td>
-<td><a href="#rope1d">一维 RoPE</a></td>
-<td>序列位置旋转 Query 和 Key。</td>
-</tr>
-<tr class="even">
-<td><a href="https://arxiv.org/html/2403.13298v1#S3.SS2">RoPE-ViT</a></td>
-<td><a href="#rope2d">Axial / Mixed RoPE</a></td>
-<td>第 3.2 节。按行列分组，或学习二维频率向量。</td>
-</tr>
-<tr class="odd">
-<td><a href="https://arxiv.org/abs/2312.14132">DUSt3R</a></td>
-<td><a href="#rope2d">二维 RoPE</a></td>
-<td><a href="https://github.com/naver/dust3r/blob/4c24a6ebf04809f2cfe59915e51779c8984aaa40/README.md?plain=1#L315-L322">官方训练示例</a>采用 CroCo 系列的 <code>RoPE100</code>，输入图像对，预测点图。</td>
-</tr>
-<tr class="even">
-<td><a href="https://arxiv.org/abs/2406.09756">MASt3R</a></td>
-<td><a href="#rope2d">二维 RoPE</a></td>
-<td><a href="https://github.com/naver/mast3r/blob/f5209afc300cec36239a7ac992263f36847bbba0/README.md?plain=1#L439-L447">官方训练示例</a>也用 <code>RoPE100</code>，增加匹配描述子。</td>
-</tr>
-<tr class="odd">
-<td><a href="https://arxiv.org/html/2503.11651v1">VGGT</a></td>
-<td><a href="#global">二维 RoPE</a></td>
-<td><a href="https://github.com/facebookresearch/vggt/blob/a288dd0f14786c93483e45524328726ab7b1b4ce/vggt/models/aggregator.py#L220-L310">聚合器</a>的帧内层和全局层均使用 patch 网格，特殊 token 位置为零。</td>
-</tr>
-<tr class="even">
-<td><a href="https://arxiv.org/abs/2507.13347">π³</a></td>
-<td><a href="#rope2d">二维 RoPE</a></td>
-<td><a href="https://github.com/yyfz/Pi3/blob/a65e87ee9fb84ee4fd7a15ff8d8a26d16119da99/pi3/models/pi3.py#L145-L167">解码器</a>在单视图与多视图之间重排位置，保留图像内坐标。</td>
-</tr>
-<tr class="odd">
-<td><a href="https://github.com/yyfz/Pi3/blob/a65e87ee9fb84ee4fd7a15ff8d8a26d16119da99/README.md?plain=1#L65-L74">Pi3X</a></td>
-<td><a href="#pi3x">二维 RoPE、射线和相对位姿</a></td>
-<td>工程扩展。内参转为射线特征，已知位姿可通过额外的注意力分支注入。</td>
-</tr>
-<tr class="even">
-<td><a href="https://arxiv.org/html/2511.10647v1">Depth Anything 3</a></td>
-<td><a href="#learned">绝对位置</a>与<a href="#global">局部二维 RoPE</a></td>
-<td>Giant 版的<a href="https://github.com/ByteDance-Seed/Depth-Anything-3/blob/3d835ec1a5802d64a8b8b15f817a1ab54809bfe4/src/depth_anything_3/model/dinov2/vision_transformer.py#L265-L343">全局层</a>给普通 patch 相同的坐标。<a href="#raymap">深度与射线</a>是预测目标。</td>
-</tr>
-</tbody>
-</table>
-<h3 id="nvs">9.2 相机条件与新视图合成</h3>
-<table class="papers">
-<thead>
-<tr class="header">
-<th scope="col">论文</th>
-<th scope="col">位置编码</th>
-<th scope="col">实现细节</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td><a href="https://arxiv.org/html/2410.17242v1#S3.SS1">LVSM</a></td>
-<td><a href="#plucker">Plücker ray map</a></td>
-<td>式（1）。输入视图拼接颜色与射线，目标视图提供射线。</td>
-</tr>
-<tr class="even">
-<td><a href="https://arxiv.org/abs/2402.03908">EscherNet</a></td>
-<td><a href="#cape">4-DoF / 6-DoF CaPE</a></td>
-<td>式（7）至（12）。相机参数变换 Query 和 Key。</td>
-</tr>
-<tr class="odd">
-<td><a href="https://arxiv.org/html/2310.10375v2#S3">GTA</a></td>
-<td><a href="#gta">相对变换与 Value 聚合</a></td>
-<td>第 3 节。可组合相机位姿和 patch 旋转，同时变换 Value 和输出。</td>
-</tr>
-<tr class="even">
-<td><a href="https://arxiv.org/html/2507.10496v2#S3.SS4">Cameras as Relative Positional Encoding</a></td>
-<td><a href="#prope">PRoPE</a></td>
-<td>式（16）至（20）。视锥变换加网格旋转，<a href="#evidence">内参变化实验</a>使用针孔相机。</td>
-</tr>
-<tr class="odd">
-<td><a href="https://arxiv.org/html/2601.15275v1#S4">RayRoPE</a></td>
-<td><a href="#rayrope">查询相机中的射线段</a>与<a href="#expected">期望旋转</a></td>
-<td>第 4 节。使用逐层预测或已知深度，在查询视图中比较位置。</td>
-</tr>
-</tbody>
-</table>
-<h3 id="video">9.3 视频生成与 World Model</h3>
-<table class="papers">
-<thead>
-<tr class="header">
-<th scope="col">论文或模型</th>
-<th scope="col">位置编码</th>
-<th scope="col">实现细节</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td><a href="https://arxiv.org/abs/2503.20314">Wan2.1</a></td>
-<td><a href="#rope3d">时空三轴 RoPE</a></td>
-<td><a href="https://github.com/Wan-Video/Wan2.1/blob/9737cba9c1c3c4d04b33fcad41c111989865d315/wan/modules/model.py#L43-L74">视频自注意力</a>旋转 latent 的时间、行、列。<a href="https://github.com/Wan-Video/Wan2.1/blob/9737cba9c1c3c4d04b33fcad41c111989865d315/wan/modules/model.py#L535-L556">去噪步</a>另行编码。</td>
-</tr>
-<tr class="even">
-<td><a href="https://github.com/nvidia-cosmos/cosmos-predict2/blob/661da4774b0ca41d082a0ecbeb47550bcf07e03f/README.md?plain=1#L1-L20">Cosmos-Predict2</a></td>
-<td><a href="#rope3d">时空三轴 RoPE</a></td>
-<td>Video2World 的 <a href="https://github.com/nvidia-cosmos/cosmos-predict2/blob/661da4774b0ca41d082a0ecbeb47550bcf07e03f/cosmos_predict2/configs/base/config_video2world.py#L91-L117">2B</a> 与 <a href="https://github.com/nvidia-cosmos/cosmos-predict2/blob/661da4774b0ca41d082a0ecbeb47550bcf07e03f/cosmos_predict2/configs/base/config_video2world.py#L181-L207">14B</a> 配置均指定 <code>rope3d</code>，并关闭帧率调制。</td>
-</tr>
-<tr class="odd">
-<td><a href="https://arxiv.org/html/2506.09985v1#S3.SS1">V-JEPA 2 / 2-AC</a></td>
-<td><a href="#rope3d">时空与时间 RoPE</a></td>
-<td>第 2.1、3.1 节。<a href="https://github.com/facebookresearch/vjepa2/blob/204698b45b3712590f06245fbfba32d3be539812/src/models/utils/modules.py#L184-L235">动作条件预测器</a>对视觉 patch 使用三轴，对动作和状态只旋转时间通道。</td>
-</tr>
-<tr class="even">
-<td><a href="https://arxiv.org/html/2404.02101v1#S3.SS3">CameraCtrl</a></td>
-<td><a href="#plucker">Plücker ray map</a></td>
-<td>图 2。相机编码器产生多尺度条件，送入时间注意力模块。</td>
-</tr>
-<tr class="odd">
-<td><a href="https://arxiv.org/html/2512.07237v1#S3.SS2">UCPE</a></td>
-<td><a href="#ucpe">相对射线坐标系</a>与 <a href="#latup">Lat-Up</a></td>
-<td>第 3.2、3.3 节。并联分支融合射线与二维 RoPE，可增加重力参照。</td>
-</tr>
-<tr class="even">
-<td><a href="https://arxiv.org/html/2602.07854v1#S3.SS2">ViewRope</a></td>
-<td><a href="#viewrope">观察方向旋转</a></td>
-<td>式（5）至（8）。部分 Query、Key 通道按三维向量旋转，方向块不含平移。</td>
-</tr>
-<tr class="odd">
-<td><a href="https://arxiv.org/html/2602.22960v1#S4.SS1">UCM</a></td>
-<td><a href="#ucm">时间感知的 PE warping</a></td>
-<td>式（3）至（5）。用历史深度和相机轨迹，把条件 token 的位置映射到目标时空网格。</td>
-</tr>
-</tbody>
-</table>
     </article>
     <div class="links"><a href="#top">回到顶部</a><a href="../../blog/">全部文章</a></div>
   </main>
