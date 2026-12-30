@@ -40,16 +40,6 @@ section { margin-top: 38px; padding-top: 25px; border-top: 1px solid var(--line)
 .publications li { margin: 0 0 20px; }
 .publication-title { font-size: 1rem; font-weight: 600; }
 .publications .highlight { color: #c01421; font-weight: 600; }
-.archive-title { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 24px; }
-.archive-title a { font-size: 15px; }
-.archive-title h1 { margin: 0; }
-.archive .years { justify-content: start; gap: 6px 18px; font-size: 15px; padding: 20px 0 10px; }
-.archive section { margin-top: 22px; padding-top: 20px; scroll-margin-top: 12px; }
-.archive .publication-title { line-height: 1.4; }
-.archive li { line-height: 1.45; }
-.archive .meta { margin-top: 2px; }
-.archive .citation { white-space: nowrap; }
-.archive .back { font-size: 15px; }
 .meta { font-size: 14px; color: var(--muted); line-height: 1.5; }
 .post-list { list-style: none; margin: 0; padding: 0; }
 .post-list li { padding: 18px 0; border-bottom: 1px solid var(--line); }
