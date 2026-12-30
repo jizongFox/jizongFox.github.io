@@ -1,13 +1,9 @@
 const areas = [
-  ["vision", "3D Vision & Reconstruction"],
-  ["gaussian-splatting", "Gaussian Splatting"],
-  ["segmentation", "Medical Image Segmentation"],
-  ["semi-supervised", "Semi-Supervised Learning"],
-  ["representations", "Representation Learning & Clustering"],
-  ["optimization", "Optimization & Constraints"],
-  ["photonics", "Silicon Photonics"],
-  ["optical-communications", "Optical Communications"],
-  ["signal-processing", "Signal Processing"],
+  ["reconstruction", "3D Reconstruction"],
+  ["geometry", "Geometric Vision"],
+  ["medical-imaging", "Medical Imaging"],
+  ["machine-learning", "Machine Learning"],
+  ["photonics", "Photonics"],
 ];
 
 const filters = document.querySelector(".filters");
@@ -20,20 +16,31 @@ const groups = [...document.querySelectorAll("main > section")].map(section => (
 }));
 const total = groups.reduce((sum, group) => sum + group.papers.length, 0);
 
-// Keep shared filter links on this page, including previous ?by=area#… links.
+// Map previous filter names to the broader research areas in saved links.
+const previousAreas = new Map([
+  ["vision", ["reconstruction", "geometry"]],
+  ["gaussian-splatting", ["reconstruction"]],
+  ["segmentation", ["medical-imaging"]],
+  ["semi-supervised", ["machine-learning"]],
+  ["representations", ["machine-learning"]],
+  ["optimization", ["geometry", "machine-learning"]],
+  ["optical-communications", ["photonics"]],
+  ["signal-processing", ["photonics"]],
+]);
 const url = new URL(location.href);
 if (url.searchParams.get("by") === "area") {
   url.searchParams.delete("by");
   const oldArea = url.hash.slice(1);
-  if (areas.some(([id]) => id === oldArea)) {
-    url.searchParams.set("area", oldArea);
+  if (previousAreas.has(oldArea) || areas.some(([id]) => id === oldArea)) {
+    url.searchParams.append("area", oldArea);
     url.hash = "";
   }
 }
 
 function makeChoices(container, key, options) {
   const selected = new Set();
-  const initial = url.searchParams.getAll(key);
+  const initial = url.searchParams.getAll(key).flatMap(value =>
+    key === "area" ? previousAreas.get(value) ?? [value] : [value]);
   const buttons = new Map();
 
   for (const [value, label] of [["", "All"], ...options]) {
