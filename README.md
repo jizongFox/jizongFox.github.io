@@ -13,7 +13,8 @@ GitHub Pages publishes [docs/](docs/) from `master`. The site uses plain HTML, C
 | Research area names and order | [docs/publications/areas.js](docs/publications/areas.js) |
 | Blog index and articles | [docs/blog/](docs/blog/) |
 | Shared styles and publication layout | [style.css](docs/style.css) and [publications.css](docs/publications/publications.css) |
-| Profile photo and browser icon | [portrait.webp](docs/portrait.webp) |
+| Profile photo | [portrait.webp](docs/portrait.webp) |
+| Browser and search icons | [favicon.png](docs/favicon.png) and [favicon.ico](docs/favicon.ico) |
 
 ### Add a paper
 
