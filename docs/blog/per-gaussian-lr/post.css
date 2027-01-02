@@ -1,0 +1,26 @@
+/* Reuse the essay typography, tables and local math font. */
+@import url("../position-encoding/post.css");
+
+.contents ul { list-style: none; padding: 0; margin: 4px 0; }
+.essay table { margin-bottom: 20px; }
+.essay .depth :is(td, th) { width: auto; white-space: nowrap; }
+.essay .sim { margin: 20px 0 24px; }
+.essay .panels { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.essay .sim svg { display: block; width: 100%; height: auto; }
+.essay .sim text { font: 12.5px system-ui, sans-serif; fill: var(--muted); }
+.essay .sim .panel-title { font-size: 14px; fill: var(--ink); }
+.essay .sim .grid { stroke: var(--line); }
+.essay .keys { display: flex; gap: 20px; font-size: 14px; margin-bottom: 4px; }
+.essay .keys span::before { content: ""; display: inline-block; width: 16px; height: 3px; margin-right: 6px; vertical-align: middle; background: var(--key); }
+.essay .key-0 { --key: #c01421; }
+.essay .key-1 { --key: #255e93; }
+.essay .key-2 { --key: #2e7d4f; }
+.essay figcaption { color: var(--muted); font-size: 14px; line-height: 1.6; margin-top: 8px; }
+@media (max-width: 580px) {
+  .essay .panels { grid-template-columns: 1fr; }
+  .essay .depth { display: block; overflow-x: auto; }
+  .essay .papers thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .essay .papers tr { display: block; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .essay .papers td { display: block; padding: 1px 0; border: 0; }
+  .essay .papers td:first-child { font-weight: 650; }
+}
