@@ -1,7 +1,6 @@
 /* Reuse the essay typography, tables and local math font. */
 @import url("../position-encoding/post.css");
 
-.contents ul { list-style: none; padding: 0; margin: 4px 0; }
 .essay table { margin-bottom: 20px; }
 .essay .depth :is(td, th) { width: auto; white-space: nowrap; }
 .essay .sim { margin: 20px 0 24px; }
@@ -19,8 +18,4 @@
 @media (max-width: 580px) {
   .essay .panels { grid-template-columns: 1fr; }
   .essay .depth { display: block; overflow-x: auto; }
-  .essay .papers thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-  .essay .papers tr { display: block; padding: 12px 0; border-bottom: 1px solid var(--line); }
-  .essay .papers td { display: block; padding: 1px 0; border: 0; }
-  .essay .papers td:first-child { font-weight: 650; }
 }
