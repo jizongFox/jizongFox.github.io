@@ -23,7 +23,7 @@ The filters match any selected year and any selected research area. An unfiltere
 
 ### Add a blog post
 
-Create `docs/blog/<slug>/index.html` and add a dated link to [the blog index](docs/blog/index.html). Keep any files used only by that article in its folder.
+Create `docs/blog/<slug>/index.html` and add a dated link to [the blog index](docs/blog/index.html). Keep any files used only by that article in its folder. Update the article’s canonical URL and `BlogPosting` metadata, then add its full URL to [the sitemap](docs/sitemap.xml).
 
 ## Local preview
 
